@@ -27,6 +27,13 @@ const portalCards = [
     href: '/asset-fleet',
   },
   {
+    eyebrow: 'Assets',
+    title: 'Asset Cross-Reference',
+    description: 'Search Wabash equipment IDs by plant and connect them with DeShazo D-numbers.',
+    href: '/wabash-asset-cross-reference',
+    wabashOnly: true,
+  },
+  {
     eyebrow: 'Inventory',
     title: 'Spare Hoist Management',
     description: 'Track spare hoists, repair progress, service records, and storage locations.',
