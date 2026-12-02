@@ -32,6 +32,7 @@ end;
 $$;
 revoke all on function public.link_deshazo_customer_key(text, text, text) from public, anon, authenticated;
 grant execute on function public.link_deshazo_customer_key(text, text, text) to service_role;
+grant update (directory_customer_number) on public.customer_api_keys to service_role;
 
 create or replace view public.deshazo_customers_pending_key
 with (security_invoker = true) as
