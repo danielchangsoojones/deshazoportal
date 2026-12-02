@@ -123,6 +123,11 @@ where page_layout_visibility = '{}'::jsonb
 alter table public.jobs_quoting_runs
   alter column user_id drop not null;
 
+-- Set once by the API when a PDF upload run's Slack quote alert is sent, so
+-- repeated syncs of the same run (refresh + Extend webhook) never alert twice.
+alter table public.jobs_quoting_runs
+  add column if not exists alert_sent_at timestamptz;
+
 alter table public.jobs_quoting_items
   alter column user_id drop not null;
 
