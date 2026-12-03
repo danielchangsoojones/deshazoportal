@@ -311,18 +311,20 @@ export async function getSavedDeshazoInspectionReports(limit = 20, customer?: st
   return reportRows.map((row) => normalizeSavedReport(row, summariesById.get(row.work_order_id)))
 }
 
-export async function getSavedDeshazoInspectionReport(workOrderId: number, customer?: string) {
+export async function getSavedDeshazoInspectionReport(workOrderId: number, customer?: string | null) {
   if (!supabase) {
     throw new Error('Supabase is not configured.')
   }
 
-  const selectedCustomer = resolveSelectedCustomer(customer)
-  const { data, error } = await supabase
+  // The national quoting link requests one globally unique work-order ID.
+  // Customer portal links additionally filter both reads by their route customer.
+  const selectedCustomer = customer === null ? null : resolveSelectedCustomer(customer)
+  let reportQuery = supabase
     .from('deshazo_external_inspection_reports')
     .select('work_order_id, customer, job_no, job_type, raw_payload, synced_at')
-    .eq('customer', selectedCustomer)
     .eq('work_order_id', workOrderId)
-    .maybeSingle()
+  if (selectedCustomer !== null) reportQuery = reportQuery.eq('customer', selectedCustomer)
+  const { data, error } = await reportQuery.maybeSingle()
 
   if (error) {
     throw new Error(error.message)
@@ -330,14 +332,14 @@ export async function getSavedDeshazoInspectionReport(workOrderId: number, custo
 
   if (!data) return null
 
-  const { data: summaryData, error: summaryError } = await supabase
+  let summaryQuery = supabase
     .from('deshazo_external_work_orders')
     .select(
       'work_order_id, customer, job_no, sales_order_no, job_type, status_name, customer_location_name, service_location_name, bill_to_name, bill_to_city, bill_to_state, bill_to_zip_code, customer_po_no, comment, start_date, end_date, completed_at, raw_payload',
     )
-    .eq('customer', selectedCustomer)
     .eq('work_order_id', workOrderId)
-    .maybeSingle()
+  if (selectedCustomer !== null) summaryQuery = summaryQuery.eq('customer', selectedCustomer)
+  const { data: summaryData, error: summaryError } = await summaryQuery.maybeSingle()
 
   if (summaryError) {
     throw new Error(summaryError.message)

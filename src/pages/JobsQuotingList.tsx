@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
 import ProfileMenu from '../components/ProfileMenu'
@@ -23,6 +23,7 @@ import {
   type JobsQuotingItemResultStatus,
   type JobsQuotingRun,
 } from '../lib/jobsQuoting'
+import { getInspectionImportNotice } from '../lib/inspectionImportNotice'
 import { getCurrentUserTag, getUserDisplayNames } from '../lib/userTags'
 
 const activeStatuses = new Set(['uploading', 'pending', 'processing', 'needs_review'])
@@ -224,26 +225,6 @@ function getFriendlySyncErrorMessage(error: unknown) {
 
 function pluralize(count: number, singular: string, plural = `${singular}s`) {
   return count === 1 ? singular : plural
-}
-
-function getImportResultErrorMessage(item: {
-  jobNumber?: string | null
-  workOrderId?: number | string
-  error?: string
-}) {
-  const label = item.jobNumber || item.workOrderId || 'report'
-  const error = item.error || 'Import could not be completed.'
-  const lowerError = error.toLowerCase()
-
-  if (lowerError.includes('cannot find a matching job number')) {
-    return `Import failed for ${label}. No matching synced inspection reports found.`
-  }
-
-  if (lowerError.includes('previously marked as imported') && lowerError.includes('no quote items')) {
-    return `Import failed for ${label}. It was marked imported, but no quote items are visible.`
-  }
-
-  return `Import failed for ${label}. ${error}`
 }
 
 function chunkFilesForUpload(files: File[]) {
@@ -454,6 +435,11 @@ function getUniqueJobNumbersForItems(items: JobsQuotingItem[], fallbackJobNumber
   return uniqueJobNumbers.length > 0 ? uniqueJobNumbers : fallbackJobNumbers
 }
 
+function jobsWithoutQuotes(jobNumbers: string[], quoteItems: JobsQuotingItem[]) {
+  const existingKeys = new Set(quoteItems.flatMap((item) => getJobNumberMatchKeys(getItemJobNumber(item))))
+  return jobNumbers.filter((job) => !getJobNumberMatchKeys(job).some((key) => existingKeys.has(key)))
+}
+
 function getStoredCurrentQuoteJobs(): CurrentQuoteJobsState {
   try {
     const storedValue = window.localStorage.getItem(currentQuoteJobsStorageKey)
@@ -638,7 +624,7 @@ export default function JobsQuotingList() {
   const [currentQuoteItemIds, setCurrentQuoteItemIds] = useState<string[]>(storedCurrentQuoteJobs.itemIds)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<ReactNode>('')
   const [inspectionRunsCollapsed, setInspectionRunsCollapsed] = useState(
     () => window.localStorage.getItem(inspectionRunsCollapsedStorageKey) !== 'false',
   )
@@ -1192,12 +1178,13 @@ export default function JobsQuotingList() {
 
     try {
       const loadedExistingItems = getExistingImportedItemsForJobNumbers(jobNumbers, items)
-      const existingItems = loadedExistingItems.length > 0
-        ? loadedExistingItems
-        : await getJobsQuotingItemsForJobNumbers(jobNumbers)
+      const uncachedJobNumbers = jobsWithoutQuotes(jobNumbers, loadedExistingItems)
+      const additionalExistingItems = await getJobsQuotingItemsForJobNumbers(uncachedJobNumbers)
+      const existingItems = [...loadedExistingItems, ...additionalExistingItems]
+      const existingJobNumbers = getUniqueJobNumbersForItems(existingItems, [])
+      const jobsToImport = jobsWithoutQuotes(uncachedJobNumbers, additionalExistingItems)
 
-      if (existingItems.length > 0) {
-        const existingJobNumbers = getUniqueJobNumbersForItems(existingItems, jobNumbers)
+      if (!jobsToImport.length && existingItems.length > 0) {
         setMessage(`Found matching job ${existingJobNumbers.join(', ')}.`)
         setExistingImportedJobModal({ jobNumbers: existingJobNumbers, items: existingItems })
         setPinnedImportedJobNumbers(existingJobNumbers)
@@ -1209,60 +1196,50 @@ export default function JobsQuotingList() {
         return
       }
 
-      setMessage(`Importing quote items for ${jobNumbers.join(', ')} from synced inspection reports.`)
-      const result = await createJobQuotingItemsFromExternalInspectionReports(jobNumbers)
-      const createdCount = result.results.reduce((total, item) => total + (item.createdOrUpdated ?? 0), 0)
-      const existingCount = result.results.reduce((total, item) => total + (item.existingQuoteItems?.length ?? 0), 0)
-      const visibleQuoteItemCount = createdCount + existingCount
-      const sourceReportCount = result.results.reduce((total, item) => total + (item.sourceReportCount ?? 0), 0)
-      const quoteableReportCount = result.results.reduce((total, item) => total + (item.quoteableReportCount ?? 0), 0)
-      const skippedNoQuoteItemsCount = result.results.reduce((total, item) => total + (item.skippedNoQuoteItemsCount ?? 0), 0)
-      const importedJobNumbers = result.results
-        .filter((item) => (item.createdOrUpdated ?? 0) > 0 || (item.existingQuoteItems?.length ?? 0) > 0)
-        .map((item) => item.jobNumber || '')
-        .filter(Boolean)
-      const importErrors = result.results
-        .filter((item) => item.error)
-        .map(getImportResultErrorMessage)
-      const importWarnings = result.results
-        .filter((item) => item.warning)
-        .map((item) => item.warning || '')
-        .filter(Boolean)
-      const refreshedIncompleteCount = result.results.filter((item) => item.refreshedIncompleteReport).length
-      const refreshedIncompleteNote =
-        refreshedIncompleteCount > 0
-          ? ` Refreshed stale synced inspection data for ${refreshedIncompleteCount} job${refreshedIncompleteCount === 1 ? '' : 's'} before importing.`
-          : ''
-      const quoteFilterNote =
-        sourceReportCount > 0
-          ? ` ${quoteableReportCount} of ${sourceReportCount} ${pluralize(sourceReportCount, 'report')} had repair/safety findings.${skippedNoQuoteItemsCount > 0 ? ` ${skippedNoQuoteItemsCount} skipped.` : ''}`
-          : ''
-      const warningNote = importWarnings.length > 0 ? ` ${importWarnings.join(' ')}` : ''
-      const noQuoteItemsMessage =
-        sourceReportCount > 0 && quoteableReportCount === 0
-          ? `No quote items for ${jobNumbers.join(', ')}. The synced reports have no repair/safety findings.`
-          : `No quote items for ${jobNumbers.join(', ')}. Only reports with repair/safety findings appear here.`
-      const finalImportMessage =
-        importErrors.length > 0
-          ? importErrors.join(' ')
-          : createdCount > 0
-          ? `Imported ${createdCount} quote ${pluralize(createdCount, 'item')} for ${jobNumbers.join(', ')}.`
-          : existingCount > 0
-          ? `${existingCount} existing quote ${pluralize(existingCount, 'item')} for ${jobNumbers.join(', ')} moved to top.`
-          : `${noQuoteItemsMessage}${sourceReportCount > 0 && quoteableReportCount > 0 ? quoteFilterNote : ''}${warningNote}${refreshedIncompleteNote}`
-
-      if (createdCount > 0 || existingCount > 0) {
-        setMessage(`Imported ${visibleQuoteItemCount} quote ${pluralize(visibleQuoteItemCount, 'item')}. Refreshing jobs...`)
-        if (createdCount > 0) {
+      setMessage(`Importing quote items for ${jobsToImport.join(', ')} from synced inspection reports.`)
+      const result = await createJobQuotingItemsFromExternalInspectionReports(jobsToImport)
+      const importedRows = result.results.filter((item) => (item.createdOrUpdated ?? 0) > 0 || (item.existingQuoteItems?.length ?? 0) > 0)
+      const displayedJobNumbers = [...existingJobNumbers, ...importedRows.map((item) => item.jobNumber).filter((job): job is string => Boolean(job))]
+      if (existingItems.length || importedRows.length) {
+        setMessage('Loading quote items for the matching jobs.')
+        if (importedRows.some((item) => (item.createdOrUpdated ?? 0) > 0)) {
           await new Promise((resolve) => window.setTimeout(resolve, 3000))
         }
-        setPinnedImportedJobNumbers(importedJobNumbers.length > 0 ? importedJobNumbers : jobNumbers)
-        setCurrentQuoteJobsFromJobNumbers(importedJobNumbers.length > 0 ? importedJobNumbers : jobNumbers)
+        const visibleJobNumbers = displayedJobNumbers.length ? displayedJobNumbers : jobNumbers
+        setPinnedImportedJobNumbers(visibleJobNumbers)
+        setCurrentQuoteJobsFromJobNumbers(visibleJobNumbers)
         setSearchQuery('')
         setCurrentPage(1)
         await loadQuotingData(allJobsSectionId)
       }
 
+      const finalImportMessage = (
+        <div className="space-y-1">
+          {existingJobNumbers.map((job) => <p key={job}>Job {job} already has quote items.</p>)}
+          {result.results.map((item, index) => {
+            const { text, workOrderId } = getInspectionImportNotice(item)
+            return (
+              <p key={`${workOrderId ?? item.jobNumber}-${index}`}>
+                {text}{' '}
+                {workOrderId && (
+                  <a
+                    href={`/deshazo-external-reports?workOrderId=${workOrderId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`View original inspection report for work order ${workOrderId} (opens in a new tab)`}
+                    className="underline underline-offset-2 hover:text-blue-800"
+                  >
+                    View original inspection report{result.results.length > 1 ? ` (work order ${workOrderId})` : ''}
+                  </a>
+                )}
+                {item.warning && ` ${item.warning}`}
+              </p>
+            )
+          })}
+          {!result.results.length && <p>The import returned no results for {jobsToImport.join(', ')}.</p>}
+          {result.reconciliationWarning && <p>{result.reconciliationWarning}</p>}
+        </div>
+      )
       setExternalJobNumberInput('')
       setMessage(finalImportMessage)
     } catch (error) {
@@ -2159,7 +2136,7 @@ export default function JobsQuotingList() {
 
           {message ? (
             <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-[#c8d5ea] bg-[#eef4ff] px-4 py-3 text-[13px] font-bold text-[var(--deshazo-blue)]">
-              <span className="min-w-0 leading-5">{message}</span>
+              <div role="status" className="min-w-0 leading-5">{message}</div>
               <button
                 type="button"
                 onClick={() => setMessage('')}

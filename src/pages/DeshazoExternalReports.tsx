@@ -110,6 +110,57 @@ function hasVisibleInspectionTicket(craneReport: DeshazoCraneReport) {
   return hasMeaningfulCraneIdentifier(craneReport)
 }
 
+function hasRecordedValue(value: unknown): boolean {
+  if (value === null || value === undefined) return false
+  if (typeof value === 'object') return Object.values(value).some(hasRecordedValue)
+  return typeof value !== 'string' || value.trim() !== ''
+}
+
+function hasRecordedInspectionPoints(craneReport: DeshazoCraneReport) {
+  return craneReport.inspections?.some(inspection =>
+    inspection?.sections?.some(section => section?.points?.some(hasRecordedValue)),
+  ) ?? false
+}
+
+function savedFieldLabel(key: string) {
+  if (key.toLowerCase() === 'jsa') return 'Job safety analysis'
+  const words = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase().replace(/\bid\b/g, 'ID')
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+function RecordedFields({ value }: { value: unknown }) {
+  if (Array.isArray(value)) {
+    return <ul className="space-y-2">{value.filter(hasRecordedValue).map((entry, index) => (
+      <li key={index} className="border-l-2 border-[var(--deshazo-border)] pl-3"><RecordedFields value={entry} /></li>
+    ))}</ul>
+  }
+  if (value && typeof value === 'object') {
+    return <dl className="space-y-2">{Object.entries(value).filter(([, entry]) => hasRecordedValue(entry)).map(([key, entry]) => (
+      <div key={key} className="grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(7rem,auto)_1fr]">
+        <dt className="font-semibold text-[var(--deshazo-text)]">{savedFieldLabel(key)}</dt>
+        <dd className="min-w-0"><RecordedFields value={entry} /></dd>
+      </div>
+    ))}</dl>
+  }
+  if (typeof value === 'string' && /^https?:\/\//i.test(value)) {
+    return <a className="text-[var(--deshazo-blue)] underline" href={value} target="_blank" rel="noopener noreferrer">Open saved link</a>
+  }
+  if (typeof value === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(value)) {
+    return <img src={value} alt="Saved report attachment" className="max-h-72 max-w-full object-contain" loading="lazy" />
+  }
+  const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value ?? '')
+  return <span className="whitespace-pre-wrap break-words">{text}</span>
+}
+
+function SavedSourceDetails({ title, value }: { title: string; value: unknown }) {
+  return (
+    <section className="min-w-0 rounded-[18px] border border-[var(--deshazo-border)] bg-white p-5">
+      <h2 className="text-base font-bold">{title}</h2>
+      <div className="mt-4 max-h-[65vh] overflow-auto text-sm"><RecordedFields value={value} /></div>
+    </section>
+  )
+}
+
 function safeZipFolderName(value: string) {
   return value.replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '')
 }
@@ -219,7 +270,7 @@ function PdfReportPreview({
   )
 }
 
-export default function DeshazoExternalReports() {
+export default function DeshazoExternalReports({ national = false }: { national?: boolean }) {
   const [user, setUser] = useState<User | null>(null)
   const [reports, setReports] = useState<DeshazoSavedInspectionReport[]>([])
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<number | null>(null)
@@ -231,6 +282,7 @@ export default function DeshazoExternalReports() {
   const navigate = useNavigate()
   const selectedCustomer = useSelectedCustomer()
   const customerPath = useCustomerPath()
+  const loginPath = national ? '/quotelogin' : customerPath('/login')
   const [searchParams] = useSearchParams()
   const requestedDNumber = useMemo(() => getRequestedDNumber(searchParams), [searchParams])
 
@@ -238,28 +290,39 @@ export default function DeshazoExternalReports() {
 
   useEffect(() => {
     if (!isConfigured || !supabase) {
-      navigate(customerPath('/login'))
+      navigate(loginPath)
       return
     }
 
     const client = supabase
     let cancelled = false
+    setLoading(true)
+    setReports([])
+    setSelectedWorkOrderId(null)
+    setMessage('')
 
     async function loadPage() {
       try {
         const { data } = await client.auth.getUser()
+        if (cancelled) return
         const nextUser = data.user
         if (!nextUser) {
-          navigate(customerPath('/login'))
+          setUser(null)
+          navigate(loginPath)
           return
         }
 
-        const requestedWorkOrderId = Number(searchParams.get('workOrderId'))
-        const hasRequestedWorkOrderId = Number.isFinite(requestedWorkOrderId)
+        const rawId = searchParams.get('workOrderId')
+        const requestedWorkOrderId = Number(rawId)
+        const hasRequestedWorkOrderId = /^\d+$/.test(rawId ?? '') && Number.isSafeInteger(requestedWorkOrderId) && requestedWorkOrderId > 0
         setUser(nextUser)
 
+        if (!hasRequestedWorkOrderId && (national || rawId !== null)) {
+          setMessage('Open a saved report using a valid work-order ID.')
+          return
+        }
         if (hasRequestedWorkOrderId) {
-          const requestedReport = await getSavedDeshazoInspectionReport(requestedWorkOrderId, selectedCustomer)
+          const requestedReport = await getSavedDeshazoInspectionReport(requestedWorkOrderId, national ? null : selectedCustomer)
           if (cancelled) return
 
           if (requestedReport) {
@@ -270,7 +333,7 @@ export default function DeshazoExternalReports() {
               requestedReport.summary?.salesOrderNo ||
               requestedReport.jobNo ||
               String(requestedReport.workOrderId)
-            setMessage(`Showing inspection report for work order ${requestedReportLabel} from Supabase.`)
+            if (!national) setMessage(`Showing inspection report for work order ${requestedReportLabel} from Supabase.`)
           } else {
             setReports([])
             setSelectedWorkOrderId(null)
@@ -278,6 +341,7 @@ export default function DeshazoExternalReports() {
           }
 
           setLoading(false)
+          if (national) return
 
           try {
             const recentReports = await getSavedDeshazoInspectionReports(100, selectedCustomer)
@@ -315,18 +379,23 @@ export default function DeshazoExternalReports() {
     return () => {
       cancelled = true
     }
-  }, [customerPath, navigate, searchParams, selectedCustomer])
+  }, [loginPath, national, navigate, searchParams, selectedCustomer])
 
   const selectedReport = reports.find((report) => report.workOrderId === selectedWorkOrderId) ?? reports[0] ?? null
   const craneTickets: CraneTicketEntry[] = useMemo(
     () =>
       (selectedReport?.rawPayload.cranes ?? [])
         .map((craneReport, sourceIndex) => ({ craneReport, sourceIndex }))
-        .filter((entry) => hasVisibleInspectionTicket(entry.craneReport)),
-    [selectedReport],
+        .filter(({ craneReport }) => national ? hasRecordedValue(craneReport) : hasVisibleInspectionTicket(craneReport)),
+    [national, selectedReport],
   )
   const selectedCraneEntry = craneTickets[selectedCraneIndex] ?? craneTickets[0] ?? null
   const selectedCrane = selectedCraneEntry?.craneReport ?? null
+  const pdfTickets = national ? craneTickets.filter(({ craneReport }) => hasRecordedInspectionPoints(craneReport)) : craneTickets
+  const selectedPdfAvailable = selectedCraneEntry !== null && pdfTickets.includes(selectedCraneEntry)
+  const generalWork = selectedReport?.rawPayload.generalWork
+  const hasGeneralWork = national && hasRecordedValue(generalWork)
+  const displayedJobNumber = selectedReport?.jobNo || selectedReport?.summary?.jobNo || selectedReport?.summary?.salesOrderNo
 
   useEffect(() => {
     if (!selectedReport) {
@@ -353,7 +422,7 @@ export default function DeshazoExternalReports() {
 
   const handleSignOut = async () => {
     if (supabase) await supabase.auth.signOut()
-    navigate(customerPath('/login'))
+    navigate(loginPath)
   }
 
   const downloadBlob = (blob: Blob, filename: string) => {
@@ -366,7 +435,7 @@ export default function DeshazoExternalReports() {
   }
 
   const handleDownloadPdf = async () => {
-    if (!selectedReport || !selectedCrane) return
+    if (!selectedReport || !selectedCrane || !selectedPdfAvailable) return
     setPdfBusy(true)
     try {
       await downloadDeshazoInspectionPdf(selectedReport, selectedCraneEntry?.sourceIndex ?? 0)
@@ -379,9 +448,9 @@ export default function DeshazoExternalReports() {
   }
 
   const handleDownloadAllPdfs = async () => {
-    if (!selectedReport || craneTickets.length === 0) return
+    if (!selectedReport || pdfTickets.length === 0) return
     setPdfBusy(true)
-    setMessage(`Building ${craneTickets.length} PDFs. This may take a moment.`)
+    setMessage(`Building ${pdfTickets.length} PDFs. This may take a moment.`)
 
     try {
       const zip = new JSZip()
@@ -390,14 +459,14 @@ export default function DeshazoExternalReports() {
       )
       const folder = zip.folder(folderName) ?? zip
 
-      for (const entry of craneTickets) {
+      for (const entry of pdfTickets) {
         const blob = await createDeshazoInspectionPdfBlob(selectedReport, entry.sourceIndex)
         folder.file(getDeshazoInspectionPdfFileName(selectedReport, entry.sourceIndex), blob)
       }
 
       const zipBlob = await zip.generateAsync({ type: 'blob' })
       downloadBlob(zipBlob, `${folderName}.zip`)
-      setMessage(`Downloaded ${craneTickets.length} PDFs in ${folderName}.zip.`)
+      setMessage(`Downloaded ${pdfTickets.length} PDFs in ${folderName}.zip.`)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'PDF ZIP could not be downloaded.')
     } finally {
@@ -421,7 +490,9 @@ export default function DeshazoExternalReports() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--deshazo-text)]">
       <header className="sticky top-0 z-40 bg-[var(--deshazo-blue)] px-5 py-3 shadow-sm">
         <div className="flex w-full items-center justify-between gap-4">
-          <button
+          {national ? (
+            <Link to="/jobsquotinglist" className="rounded-md border-2 border-white/80 px-5 py-2.5 font-semibold text-white">Jobs Quoting</Link>
+          ) : <button
             type="button"
             onClick={() => setMenuOpen((open) => !open)}
             className="inline-flex min-w-[120px] items-center justify-center gap-2 rounded-md border-2 border-white/80 px-6 py-2.5 text-base font-semibold text-white transition hover:bg-white/10"
@@ -430,7 +501,7 @@ export default function DeshazoExternalReports() {
             <span aria-hidden="true" className="text-xs">
               {menuOpen ? '⌃' : '⌄'}
             </span>
-          </button>
+          </button>}
           <div className="hidden text-right text-sm text-white/85 sm:block">
             Signed in as <span className="font-semibold text-white">{user.email}</span>
           </div>
@@ -438,7 +509,7 @@ export default function DeshazoExternalReports() {
       </header>
 
       <main className="flex w-full items-stretch">
-        {menuOpen && (
+        {!national && menuOpen && (
           <aside className="sticky top-[60px] hidden h-[calc(100vh-60px)] w-[268px] shrink-0 border-r border-[var(--deshazo-border)] bg-white lg:flex lg:flex-col">
             <div className="flex-1 px-4 py-5">
               <div className="rounded-[24px] border border-[var(--deshazo-border)] bg-[var(--deshazo-surface)]/50 p-4">
@@ -495,12 +566,21 @@ export default function DeshazoExternalReports() {
                 </div>
               </div>
               <p className="text-[13px] font-bold uppercase tracking-[0.02em] text-[#8b92a1]">
-                Recent synced work orders from Supabase
+                {national ? 'Saved inspection report' : 'Recent synced work orders from Supabase'}
               </p>
+              {national && selectedReport && (
+                <h1 className="mt-2 text-lg font-bold">
+                  {displayedJobNumber ? `Job ${displayedJobNumber} · ` : ''}
+                  Work order {selectedReport.workOrderId}
+                </h1>
+              )}
+              {national && selectedReport?.summary?.statusName && (
+                <p className="mt-1 text-sm text-[var(--deshazo-text)]">Work order status · {selectedReport.summary.statusName}</p>
+              )}
             </div>
 
             <div className="flex flex-col gap-3 sm:items-end">
-              <select
+              {!national && <select
                 value={selectedReport?.workOrderId ?? ''}
                 onChange={(event) => setSelectedWorkOrderId(Number(event.target.value))}
                 className="min-w-[280px] rounded-xl border border-[var(--deshazo-border)] bg-white px-4 py-3 text-sm font-semibold text-[var(--deshazo-text)] shadow-[0_16px_30px_-26px_rgba(47,86,166,0.2)]"
@@ -510,12 +590,12 @@ export default function DeshazoExternalReports() {
                     {report.summary?.jobNo || report.summary?.salesOrderNo || report.workOrderId} · {report.summary?.customerLocationName || report.summary?.customerName || 'Saved report'}
                   </option>
                 ))}
-              </select>
+              </select>}
               <div className="flex flex-wrap justify-end gap-3">
                 <button
                   type="button"
                   onClick={handleDownloadPdf}
-                  disabled={!selectedReport || !selectedCrane || pdfBusy}
+                  disabled={!selectedPdfAvailable || pdfBusy}
                   className="inline-flex items-center justify-center rounded-full bg-[var(--deshazo-blue)] px-5 py-3 text-sm font-bold text-white shadow-[0_16px_30px_-24px_rgba(47,86,166,0.55)] transition hover:bg-[var(--deshazo-blue-soft)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Download PDF
@@ -523,7 +603,7 @@ export default function DeshazoExternalReports() {
                 <button
                   type="button"
                   onClick={handleDownloadAllPdfs}
-                  disabled={!selectedReport || craneTickets.length === 0 || pdfBusy}
+                  disabled={pdfTickets.length === 0 || pdfBusy}
                   className="inline-flex items-center justify-center rounded-full bg-[#f47f2f] px-5 py-3 text-sm font-bold text-white shadow-[0_16px_30px_-24px_rgba(244,127,47,0.55)] transition hover:bg-[#d9681f] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Download All PDFs
@@ -549,7 +629,9 @@ export default function DeshazoExternalReports() {
               <div>
                 {craneTickets.map(({ craneReport, sourceIndex }, index) => {
                   const isActive = index === selectedCraneIndex
-                  const identifier = getReportIdentifier(craneReport, selectedReport?.workOrderId ?? index)
+                  const identifier = national && !hasMeaningfulCraneIdentifier(craneReport)
+                    ? `Crane entry ${sourceIndex + 1}`
+                    : getReportIdentifier(craneReport, selectedReport?.workOrderId ?? index)
                   const isJib = (craneReport.crane?.structure?.type || '').toLowerCase().includes('jib')
 
                   return (
@@ -572,16 +654,25 @@ export default function DeshazoExternalReports() {
               </div>
             </section>
 
-            {selectedReport && selectedCraneEntry ? (
+            {selectedReport && selectedCraneEntry && selectedPdfAvailable ? (
               <PdfReportPreview report={selectedReport} selectedCraneIndex={selectedCraneEntry.sourceIndex} />
+            ) : selectedCrane && national ? (
+              <SavedSourceDetails title="Saved crane details" value={selectedCrane} />
+            ) : hasGeneralWork ? (
+              <SavedSourceDetails title="Saved general work" value={generalWork} />
             ) : (
               <section className="rounded-[18px] border border-[var(--deshazo-border)] bg-white p-4 shadow-[0_18px_40px_-34px_rgba(47,86,166,0.22)]">
                 <div className="rounded-2xl bg-[var(--deshazo-surface)] px-5 py-6 text-sm font-semibold text-[rgba(21,24,33,0.62)]">
-                  No saved inspection report is available yet.
+                  {selectedReport
+                    ? 'This saved report contains no crane inspection tickets to display.'
+                    : 'No saved inspection report is available.'}
                 </div>
               </section>
             )}
           </div>
+          {selectedCrane && hasGeneralWork && (
+            <div className="mt-5"><SavedSourceDetails title="Saved general work" value={generalWork} /></div>
+          )}
         </section>
       </main>
     </div>

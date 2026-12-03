@@ -198,6 +198,7 @@ function App() {
           <Route path="/full-application-sample/*" element={<FullApplication sampleMode />} />
           <Route path="/customer-portals" element={<CustomerPortals />} />
           <Route path="/jobsquotinglist" element={<JobsQuotingList />} />
+          <Route path="/deshazo-external-reports" element={<DeshazoExternalReports national />} />
           <Route path="/inspection-report-template" element={<EditableInspectionReport />} />
           <Route path="/editable-inspection-report" element={<EditableInspectionReport />} />
           <Route path="*" element={<Navigate to="/wabash/login" replace />} />

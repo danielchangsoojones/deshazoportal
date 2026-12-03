@@ -164,6 +164,7 @@ export type JobsQuotingRunDetails = JobsQuotingUploadResult
 export type ExternalInspectionReportQuoteImportResult = {
   requestedJobNumbers: string[]
   processedReports: number
+  reconciliationWarning?: string
   results: Array<{
     workOrderId?: number | string
     jobNumber?: string | null
@@ -625,6 +626,7 @@ async function reconcileExternalQuoteImportResult(result: ExternalInspectionRepo
   const workOrderIds = Array.from(
     new Set(
       result.results
+        .filter((row) => (row.createdOrUpdated ?? 0) > 0 || (row.existingQuoteItems?.length ?? 0) > 0)
         .map((row) => Number(row.workOrderId))
         .filter((workOrderId) => Number.isFinite(workOrderId) && workOrderId > 0),
     ),
@@ -1099,7 +1101,12 @@ export async function createJobQuotingItemsFromExternalInspectionReports(
   }
 
   const result = body as ExternalInspectionReportQuoteImportResult
-  await reconcileExternalQuoteImportResult(result)
+  try {
+    await reconcileExternalQuoteImportResult(result)
+  } catch (error) {
+    const detail = error instanceof Error ? ` ${error.message}` : ''
+    result.reconciliationWarning = `The import finished, but the safety counts on the quote items could not be verified.${detail}`
+  }
   return result
 }
 
