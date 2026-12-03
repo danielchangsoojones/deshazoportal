@@ -277,6 +277,9 @@ create index if not exists deshazo_external_report_points_condition_idx
 create index if not exists deshazo_external_report_media_work_order_idx
   on public.deshazo_external_report_media (work_order_id, parent_table);
 
+create index if not exists deshazo_external_report_notes_work_order_idx
+  on public.deshazo_external_report_notes (work_order_id);
+
 create index if not exists deshazo_external_sync_run_items_run_idx
   on public.deshazo_external_sync_run_items (sync_run_id, created_at desc);
 
