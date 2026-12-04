@@ -191,7 +191,10 @@ export async function getEditableInspectionDocuments() {
     throw new Error(error.message)
   }
 
-  return Promise.all(((data ?? []) as EditableInspectionDocumentRow[]).map(mapDocumentRow))
+  const documents = ((data ?? []) as EditableInspectionDocumentRow[]).filter((document) =>
+    document.source !== 'Built-in document' || document.document_name !== 'Master Service Agreement',
+  )
+  return Promise.all(documents.map(mapDocumentRow))
 }
 
 export async function uploadEditableInspectionDocument(input: UploadEditableInspectionDocumentInput) {

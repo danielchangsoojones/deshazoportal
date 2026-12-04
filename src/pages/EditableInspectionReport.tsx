@@ -102,10 +102,10 @@ type PendingAddMenuLineItem = {
 
 type RelatedDocument = EditableInspectionDocument
 
-const relatedDocumentSpecialNames = new Set(['Original Inspection Report', 'Original Inspection', 'Master Service Agreement'])
+const originalInspectionDocumentNames = new Set(['Original Inspection Report', 'Original Inspection'])
 
 const getRelatedDocumentDedupeKey = (document: RelatedDocument) => {
-  if (relatedDocumentSpecialNames.has(document.name)) return `special:${document.name}`
+  if (originalInspectionDocumentNames.has(document.name)) return `special:${document.name}`
   if (document.fileName && document.fileSize > 0) return `file:${document.fileName.toLowerCase()}:${document.fileSize}`
   if (document.filePath) return `path:${document.filePath}`
   return `id:${document.id}`
@@ -200,7 +200,6 @@ const menuItemsUploadRefreshDurationMs = 60 * 1000
 const menuItemsUploadRefreshIntervalMs = 5 * 1000
 const menuSearchDebounceMs = 300
 const defaultCraneIdentifier = ''
-const masterServiceAgreementStableKey = 'built-in:master-service-agreement'
 const estimateSummaryRuntimePageBreakIds = new Set([
   'estimate-summary-header',
   'estimate-top-note',
@@ -1322,46 +1321,6 @@ const getUploadDescription = (source: string, relativePath?: string) =>
   relativePath
     ? `Uploaded from ${source}: ${relativePath}`
     : `Uploaded from ${source}.`
-
-const escapePdfText = (text: string) => text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
-
-const createSimplePdfFile = (fileName: string, title: string, lines: string[]) => {
-  const contentLines = [
-    'BT',
-    '/F1 18 Tf',
-    '72 760 Td',
-    `(${escapePdfText(title)}) Tj`,
-    '/F1 11 Tf',
-    '0 -34 Td',
-    ...lines.flatMap((line) => [`(${escapePdfText(line)}) Tj`, '0 -18 Td']),
-    'ET',
-  ]
-  const content = contentLines.join('\n')
-  const objects = [
-    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
-    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n',
-    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-    `5 0 obj\n<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n`,
-  ]
-  let pdf = '%PDF-1.4\n'
-  const offsets = [0]
-
-  objects.forEach((object) => {
-    offsets.push(pdf.length)
-    pdf += object
-  })
-
-  const xrefOffset = pdf.length
-  pdf += `xref\n0 ${objects.length + 1}\n`
-  pdf += '0000000000 65535 f \n'
-  offsets.slice(1).forEach((offset) => {
-    pdf += `${String(offset).padStart(10, '0')} 00000 n \n`
-  })
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`
-
-  return new File([new Blob([pdf], { type: 'application/pdf' })], fileName, { type: 'application/pdf' })
-}
 
 type CombinedReportPdfSource = {
   dNumber: string
@@ -2613,21 +2572,6 @@ const getCombinedReportTemplateHtml = (
     </html>`
 }
 
-const createMasterServiceAgreementFile = (craneIdentifier = defaultCraneIdentifier) =>
-  createSimplePdfFile('master-service-agreement.pdf', 'Master Service Agreement', [
-    'DESHAZO service pricing reference for quote proposal preparation.',
-    'Customer',
-    `Covered Equipment: Crane ${craneIdentifier}`,
-    'Regular technician labor: $145.00/hr',
-    'Overtime technician labor: $217.50/hr',
-    'Double-time emergency labor: $290.00/hr',
-    'Project manager / engineering support: $185.00/hr',
-    'Helper / apprentice labor: $95.00/hr',
-    'Service truck: $85.00 per visit',
-    'Scissor lift rental: $275.00 per day',
-    'Freight: $85.00 standard delivery charge',
-  ])
-
 const normalizeMenuItemSections = (sections: MenuItemSection[]) => {
   const usedItemIds = new Set<string>()
 
@@ -3789,7 +3733,6 @@ export default function EditableInspectionReport({
   const [menuSettingsOpen, setMenuSettingsOpen] = useState(false)
   const [relatedDocumentsOpen, setRelatedDocumentsOpen] = useState(false)
   const [pagePdfDragActive, setPagePdfDragActive] = useState(false)
-  const [masterServiceAgreementOpen, setMasterServiceAgreementOpen] = useState(false)
   const [menuSearch, setMenuSearch] = useState('')
   const [menuSearchBranchScope, setMenuSearchBranchScope] = useState<'branches' | 'all'>('branches')
   const [menuSearchBranches, setMenuSearchBranches] = useState<string[]>([])
@@ -4314,19 +4257,22 @@ export default function EditableInspectionReport({
   )
   const grandTotalProfit = invoiceTotal - grandTotalInternalCost
   const grandTotalMargin = getUnitMargin(grandTotalInternalCost, invoiceTotal)
-  const originalInspectionDocument = useMemo(
-    () => relatedDocuments.find((document) => ['Original Inspection Report', 'Original Inspection'].includes(document.name)),
-    [relatedDocuments],
-  )
-  const masterServiceAgreementDocument = useMemo(
-    () => relatedDocuments.find((document) => document.name === 'Master Service Agreement'),
-    [relatedDocuments],
-  )
+  const linkedInspectionReportUrl = currentJobsQuotingItem
+    ? getOriginalInspectionReportUrl(currentJobsQuotingItem)
+    : ''
+  const [quoteInspectionPdf, setQuoteInspectionPdf] = useState<{ itemId: string; url: string } | null>(null)
+  const savedOriginalInspection = relatedDocuments.find((document) => originalInspectionDocumentNames.has(document.name))
+  const quoteInspectionPdfUrl = quoteInspectionPdf && quoteInspectionPdf.itemId === currentJobsQuotingItem?.id
+    ? quoteInspectionPdf.url
+    : ''
+  const originalInspectionUrl = linkedInspectionReportUrl || quoteInspectionPdfUrl || savedOriginalInspection?.url
+  const originalInspectionDescription = linkedInspectionReportUrl
+    ? 'Open the synced DeShazo inspection report.'
+    : quoteInspectionPdfUrl
+      ? 'Open the original inspection PDF from Jobs Quoting.'
+      : savedOriginalInspection?.description
   const uploadedRelatedDocuments = useMemo(
-    () =>
-      relatedDocuments.filter(
-        (document) => !['Original Inspection Report', 'Original Inspection', 'Master Service Agreement'].includes(document.name),
-      ),
+    () => relatedDocuments.filter((document) => !originalInspectionDocumentNames.has(document.name)),
     [relatedDocuments],
   )
   const visibleMenuItemSections = useMemo(() => {
@@ -5105,49 +5051,10 @@ export default function EditableInspectionReport({
       try {
         setRelatedDocumentsMessage('Loading saved PDFs.')
 
-        let quoteInspectionDocument: RelatedDocument | null = null
-
-        if (jobsQuotingItemId) {
-          const quoteItem = await getJobsQuotingItem(jobsQuotingItemId)
-          const originalInspectionReportUrl = getOriginalInspectionReportUrl(quoteItem)
-          const quotePdfUrl = originalInspectionReportUrl ? '' : await getJobsQuotingItemPdfUrl(quoteItem)
-
-          if (originalInspectionReportUrl || quotePdfUrl) {
-            quoteInspectionDocument = {
-              id: quoteItem.id,
-              name: 'Original Inspection Report',
-              description: originalInspectionReportUrl
-                ? 'Open the synced Deshazo inspection report.'
-                : 'Split inspection PDF selected from Jobs Quoting.',
-              filePath: quoteItem.pdfStoragePath ?? '',
-              fileName: quoteItem.pdfFileName ?? `${quoteItem.documentName}.pdf`,
-              fileSize: quoteItem.pdfFileSize ?? 0,
-              source: originalInspectionReportUrl ? 'Deshazo External Reports' : 'Jobs Quoting',
-              url: originalInspectionReportUrl || quotePdfUrl || '',
-              createdAt: quoteItem.createdAt,
-            }
-          }
-        }
-
-        await uploadEditableInspectionDocument({
-          file: createMasterServiceAgreementFile(currentCraneIdentifier),
-          name: 'Master Service Agreement',
-          description: 'Example labor, service, equipment, travel, and freight pricing.',
-          source: 'Built-in document',
-          stableKey: masterServiceAgreementStableKey,
-        })
-
         const savedDocuments = await getEditableInspectionDocuments()
         if (!active) return
 
-        const nextDocuments = dedupeRelatedDocuments(
-          quoteInspectionDocument
-            ? [
-                quoteInspectionDocument,
-                ...savedDocuments.filter((document) => !['Original Inspection', 'Original Inspection Report'].includes(document.name)),
-              ]
-            : savedDocuments,
-        )
+        const nextDocuments = dedupeRelatedDocuments(savedDocuments)
 
         setRelatedDocuments(nextDocuments)
         setRelatedDocumentsMessage(`${nextDocuments.length} PDF${nextDocuments.length === 1 ? '' : 's'} saved.`)
@@ -5162,7 +5069,24 @@ export default function EditableInspectionReport({
     return () => {
       active = false
     }
-  }, [currentCraneIdentifier, jobsQuotingItemId])
+  }, [])
+
+  useEffect(() => {
+    setQuoteInspectionPdf(null)
+    if (!currentJobsQuotingItem || linkedInspectionReportUrl) return
+
+    let active = true
+    const itemId = currentJobsQuotingItem.id
+    getJobsQuotingItemPdfUrl(currentJobsQuotingItem)
+      .then((url) => {
+        if (active && url) setQuoteInspectionPdf({ itemId, url })
+      })
+      .catch((error: unknown) => {
+        if (active) setRelatedDocumentsMessage(error instanceof Error ? error.message : 'The original inspection PDF could not be opened.')
+      })
+
+    return () => { active = false }
+  }, [currentJobsQuotingItem, linkedInspectionReportUrl])
 
   const updateField = (id: string, value: string) => {
     if (id === 'scopeOfWork' && currentInspectionQuoteSettings && value !== currentInspectionQuoteSettings.generatedScopeOfWork) {
@@ -6753,33 +6677,17 @@ export default function EditableInspectionReport({
                     </div>
                   </>
                 ) : null}
-                {originalInspectionDocument ? (
+                {originalInspectionUrl ? (
                   <a
-                    href={originalInspectionDocument.url}
+                    href={originalInspectionUrl}
                     target="_blank"
-                    rel="noreferrer"
-                    onClick={() => setRelatedDocumentsOpen(false)}
-                    className="w-full rounded-md px-3 py-3 text-left transition hover:bg-[#f4f6fb]"
+                    rel="noopener noreferrer"
+                    className="block w-full rounded-md px-3 py-3 text-left transition hover:bg-[#f4f6fb]"
                   >
                     <span className="block text-[14px] font-black text-[#1f2430]">Original Inspection Report</span>
-                    <span className="mt-0.5 block text-[12px] font-semibold text-[#747b8a]">{originalInspectionDocument.description}</span>
+                    <span className="mt-0.5 block text-[12px] font-semibold text-[#747b8a]">{originalInspectionDescription}</span>
                   </a>
                 ) : null}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (masterServiceAgreementDocument?.url) {
-                      window.open(masterServiceAgreementDocument.url, '_blank', 'noopener,noreferrer')
-                    } else {
-                      setMasterServiceAgreementOpen(true)
-                    }
-                    setRelatedDocumentsOpen(false)
-                  }}
-                  className="mt-1 w-full rounded-md px-3 py-3 text-left transition hover:bg-[#f4f6fb]"
-                >
-                  <span className="block text-[14px] font-black text-[#1f2430]">Master Service Agreement</span>
-                  <span className="mt-0.5 block text-[12px] font-semibold text-[#747b8a]">Open the saved pricing PDF.</span>
-                </button>
                 {uploadedRelatedDocuments.length > 0 ? (
                   <div className="mt-2 border-t border-[#dfe4ef] pt-2">
                     {uploadedRelatedDocuments.map((document) => (
@@ -8685,98 +8593,6 @@ export default function EditableInspectionReport({
             >
               Got it
             </button>
-          </div>
-        </div>
-      </div>
-    ) : null}
-    {masterServiceAgreementOpen ? (
-      <div className="report-toolbar fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/55 px-4 py-6">
-        <div className="flex h-full w-full max-w-[920px] flex-col rounded-md border border-[#cfd6e5] bg-white shadow-[0_28px_80px_-36px_rgba(15,23,42,0.75)]">
-          <div className="flex items-center justify-between border-b border-[#dfe4ef] px-5 py-3">
-            <div>
-              <h2 className="text-[18px] font-black text-[#1f2430]">Master Service Agreement</h2>
-              <p className="mt-0.5 text-[12px] font-semibold text-[#747b8a]">Example pricing schedule for service work</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setMasterServiceAgreementOpen(false)}
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-[#d8deea] bg-white text-[16px] font-black text-[#4d5360] transition hover:bg-[#f4f6fb]"
-              aria-label="Close master service agreement"
-            >
-              x
-            </button>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-auto bg-[#eef1f6] px-5 py-5">
-            <article className="mx-auto min-h-[980px] max-w-[760px] bg-white px-12 py-10 text-[#1f2430] shadow-[0_18px_46px_-30px_rgba(15,23,42,0.5)]">
-              <div className="border-b-4 border-[#f5b400] pb-4">
-                <p className="text-[12px] font-black uppercase tracking-[0.08em] text-[#273f7a]">Example Agreement</p>
-                <h3 className="mt-2 text-[30px] font-black leading-tight">Master Service Agreement</h3>
-                <p className="mt-2 text-[13px] font-semibold text-[#5b606b]">
-                  DESHAZO service pricing reference for quote proposal preparation.
-                </p>
-              </div>
-
-              <section className="mt-6 grid grid-cols-2 gap-4 text-[13px] font-semibold">
-                <div className="rounded-md border border-[#dfe4ef] p-4">
-                  <p className="text-[11px] font-black uppercase text-[#747b8a]">Customer</p>
-                  <p className="mt-1 text-[16px] font-black">Customer</p>
-                </div>
-                <div className="rounded-md border border-[#dfe4ef] p-4">
-                  <p className="text-[11px] font-black uppercase text-[#747b8a]">Covered Equipment</p>
-                  <p className="mt-1 text-[16px] font-black">Crane {currentCraneIdentifier}</p>
-                </div>
-              </section>
-
-              <section className="mt-7">
-                <h4 className="text-[16px] font-black uppercase text-[#273f7a]">Labor Rates</h4>
-                <div className="mt-3 overflow-hidden rounded-md border border-[#cfd6e5] text-[13px]">
-                  <div className="grid grid-cols-[1fr_120px] bg-[#f7f8fb] text-[11px] font-black uppercase text-[#555b66]">
-                    <div className="px-3 py-2">Service Type</div>
-                    <div className="border-l border-[#cfd6e5] px-3 py-2 text-right">Rate</div>
-                  </div>
-                  {[
-                    ['Regular technician labor', '$145.00/hr'],
-                    ['Overtime technician labor', '$217.50/hr'],
-                    ['Double-time emergency labor', '$290.00/hr'],
-                    ['Project manager / engineering support', '$185.00/hr'],
-                    ['Helper / apprentice labor', '$95.00/hr'],
-                  ].map(([label, rate]) => (
-                    <div key={label} className="grid grid-cols-[1fr_120px] border-t border-[#e5e9f2] font-semibold">
-                      <div className="px-3 py-2">{label}</div>
-                      <div className="border-l border-[#e5e9f2] px-3 py-2 text-right font-black">{rate}</div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              <section className="mt-7">
-                <h4 className="text-[16px] font-black uppercase text-[#273f7a]">Equipment, Travel, and Freight</h4>
-                <div className="mt-3 grid gap-3 text-[13px] font-semibold">
-                  {[
-                    ['Service truck', '$85.00 per visit'],
-                    ['Scissor lift rental', '$275.00 per day'],
-                    ['Forklift / telehandler rental', '$425.00 per day'],
-                    ['Freight and delivery', 'Actual cost plus 15%'],
-                    ['Mileage outside service area', '$1.25 per mile'],
-                  ].map(([label, rate]) => (
-                    <div key={label} className="flex items-center justify-between rounded-md border border-[#dfe4ef] px-3 py-2">
-                      <span>{label}</span>
-                      <span className="font-black">{rate}</span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              <section className="mt-7 rounded-md border border-[#e4d08a] bg-[#fff9df] p-4">
-                <h4 className="text-[14px] font-black uppercase text-[#7d5c00]">Commercial Terms</h4>
-                <p className="mt-2 text-[13px] font-semibold leading-relaxed text-[#4d5360]">
-                  Parts are billed at quoted cost plus applicable margin. Taxes, permits, special site access,
-                  and expedited freight are added when required. Pricing shown here is example data for this
-                  quoting prototype.
-                </p>
-              </section>
-            </article>
           </div>
         </div>
       </div>
