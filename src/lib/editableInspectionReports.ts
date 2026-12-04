@@ -1,3 +1,4 @@
+import { normalizeQuoteJobNumber, resolveQuoteJobNumber } from './quoteJobNumber'
 import { jobsQuotingItemSelect, mapJobsQuotingItem, type JobsQuotingItem, type JobsQuotingItemRow } from './jobsQuoting'
 import { supabase } from './supabase'
 
@@ -33,6 +34,7 @@ export type EditableInspectionReport = EditableInspectionReportPayload & {
 export type SaveEditableInspectionReportInput = EditableInspectionReportPayload & {
   id?: string | null
   jobsQuotingItemId?: string | null
+  sourceJobNumber?: string
   reportName: string
   sourceDocumentName?: string | null
 }
@@ -49,8 +51,7 @@ type RepairSectionLike = {
 let currentUserIdPromise: Promise<string> | null = null
 
 function getReportJobNumber(reportData: Record<string, string>) {
-  const value = reportData.jobNumber ?? ''
-  return value.replace(/^job\s*#?\s*:\s*/i, '').replace(/^#\s*/, '').trim()
+  return normalizeQuoteJobNumber(reportData.jobNumber)
 }
 
 function getReportDNumber(reportData: Record<string, string>) {
@@ -228,7 +229,7 @@ export async function saveEditableInspectionReport(input: SaveEditableInspection
   const row = {
     report_name: input.reportName.trim(),
     source_document_name: input.sourceDocumentName?.trim() || input.reportName.trim(),
-    job_number: getReportJobNumber(input.reportData) || null,
+    job_number: resolveQuoteJobNumber(input.reportData.jobNumber, input.sourceJobNumber) || null,
     d_number: getReportDNumber(input.reportData) || null,
     report_data: input.reportData,
     repair_sections: input.repairSections,

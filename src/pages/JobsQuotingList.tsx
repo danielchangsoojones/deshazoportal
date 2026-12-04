@@ -1,5 +1,3 @@
-import { usePortalMenu } from '../lib/usePortalMenu'
-import { InternalPortalMenu, InternalPortalMenuButton } from '../components/InternalPortalMenu'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
@@ -389,16 +387,8 @@ function getItemSearchText(item: JobsQuotingItem) {
     .join(' ')
 }
 
-function normalizeDisplayJobNumber(value: string) {
-  const normalizedValue = value.trim()
-  if (!normalizedValue || normalizedValue === '---') return ''
-
-  const withoutLabel = normalizedValue.replace(/^job\s*#?\s*:\s*/i, '').trim()
-  return withoutLabel === '---' ? '' : withoutLabel
-}
-
 function getItemJobNumber(item: JobsQuotingItem) {
-  return normalizeDisplayJobNumber(item.jobNumber || getExtractionValue(item.extractionData, 'job_number'))
+  return item.jobNumber
 }
 
 function normalizeJobNumberForMatch(jobNumber: string) {
@@ -442,9 +432,9 @@ function jobsWithoutQuotes(jobNumbers: string[], quoteItems: JobsQuotingItem[]) 
   return jobNumbers.filter((job) => !getJobNumberMatchKeys(job).some((key) => existingKeys.has(key)))
 }
 
-function getStoredCurrentQuoteJobs(): CurrentQuoteJobsState {
+function getStoredCurrentQuoteJobs(userId: string): CurrentQuoteJobsState {
   try {
-    const storedValue = window.localStorage.getItem(currentQuoteJobsStorageKey)
+    const storedValue = window.sessionStorage.getItem(`${currentQuoteJobsStorageKey}:${userId}`)
     const parsedValue: unknown = storedValue ? JSON.parse(storedValue) : null
     if (!parsedValue || typeof parsedValue !== 'object') {
       return { jobNumbers: [], itemIds: [] }
@@ -460,8 +450,8 @@ function getStoredCurrentQuoteJobs(): CurrentQuoteJobsState {
   }
 }
 
-function storeCurrentQuoteJobs(currentJobs: CurrentQuoteJobsState) {
-  window.localStorage.setItem(currentQuoteJobsStorageKey, JSON.stringify(currentJobs))
+function storeCurrentQuoteJobs(userId: string, currentJobs: CurrentQuoteJobsState) {
+  window.sessionStorage.setItem(`${currentQuoteJobsStorageKey}:${userId}`, JSON.stringify(currentJobs))
 }
 
 function getItemDNumber(item: JobsQuotingItem) {
@@ -587,7 +577,6 @@ function buildJobGroups(items: JobsQuotingItem[]) {
 }
 
 export default function JobsQuotingList() {
-  const [storedCurrentQuoteJobs] = useState(getStoredCurrentQuoteJobs)
   const [user, setUser] = useState<User | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [runs, setRuns] = useState<JobsQuotingRun[]>([])
@@ -622,8 +611,8 @@ export default function JobsQuotingList() {
   const [markResultAmountWon, setMarkResultAmountWon] = useState('')
   const [markResultSubmitting, setMarkResultSubmitting] = useState(false)
   const [pinnedImportedJobNumbers, setPinnedImportedJobNumbers] = useState<string[]>([])
-  const [currentQuoteJobNumbers, setCurrentQuoteJobNumbers] = useState<string[]>(storedCurrentQuoteJobs.jobNumbers)
-  const [currentQuoteItemIds, setCurrentQuoteItemIds] = useState<string[]>(storedCurrentQuoteJobs.itemIds)
+  const [currentQuoteJobNumbers, setCurrentQuoteJobNumbers] = useState<string[]>([])
+  const [currentQuoteItemIds, setCurrentQuoteItemIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<ReactNode>('')
@@ -635,7 +624,6 @@ export default function JobsQuotingList() {
   const giantPdfInputRef = useRef<HTMLInputElement>(null)
   const uploadMenuRef = useRef<HTMLDivElement | null>(null)
   const blankQuoteCreateInFlight = useRef(false)
-  const { menuOpen, setMenuOpen } = usePortalMenu(false)
   const navigate = useNavigate()
 
   const runsById = useMemo(() => new Map(runs.map((run) => [run.id, run])), [runs])
@@ -744,43 +732,25 @@ export default function JobsQuotingList() {
     }
   }
 
+  const setCurrentQuoteJobsFromItemIds = (itemIds: string[], fallbackJobNumbers: string[] = []) => {
+    const nextCurrentJobs = {
+      itemIds: Array.from(new Set(itemIds.filter((itemId) => itemId.trim()))),
+      jobNumbers: fallbackJobNumbers.filter((jobNumber) => jobNumber.trim()),
+    }
+    if (user) storeCurrentQuoteJobs(user.id, nextCurrentJobs)
+    setCurrentQuoteItemIds(nextCurrentJobs.itemIds)
+    setCurrentQuoteJobNumbers(nextCurrentJobs.jobNumbers)
+    showQuoteJobScope('current')
+  }
+
   const setCurrentQuoteJobsFromItems = (nextItems: JobsQuotingItem[]) => {
-    const nextCurrentJobs = {
-      itemIds: nextItems.map((item) => item.id),
-      jobNumbers: nextItems.map(getItemJobNumber).filter(Boolean),
-    }
-    storeCurrentQuoteJobs(nextCurrentJobs)
-    setCurrentQuoteItemIds(nextCurrentJobs.itemIds)
-    setCurrentQuoteJobNumbers(nextCurrentJobs.jobNumbers)
-    showQuoteJobScope('current')
-  }
-
-  const setCurrentQuoteJobsFromJobNumbers = (jobNumbers: string[]) => {
-    const nextCurrentJobs = {
-      itemIds: [],
-      jobNumbers: jobNumbers.filter((jobNumber) => jobNumber.trim()),
-    }
-    storeCurrentQuoteJobs(nextCurrentJobs)
-    setCurrentQuoteItemIds(nextCurrentJobs.itemIds)
-    setCurrentQuoteJobNumbers(nextCurrentJobs.jobNumbers)
-    showQuoteJobScope('current')
-  }
-
-  const setCurrentQuoteJobsFromItemIds = (itemIds: string[], jobNumbers: string[] = []) => {
-    const nextCurrentJobs = {
-      itemIds: itemIds.filter((itemId) => itemId.trim()),
-      jobNumbers: jobNumbers.filter((jobNumber) => jobNumber.trim()),
-    }
-    storeCurrentQuoteJobs(nextCurrentJobs)
-    setCurrentQuoteItemIds(nextCurrentJobs.itemIds)
-    setCurrentQuoteJobNumbers(nextCurrentJobs.jobNumbers)
-    showQuoteJobScope('current')
+    setCurrentQuoteJobsFromItemIds(nextItems.map((item) => item.id))
   }
 
   const showExistingImportedJob = (existingJob: ExistingImportedJobModal) => {
     const jobNumbers = getUniqueJobNumbersForItems(existingJob.items, existingJob.jobNumbers)
     setPinnedImportedJobNumbers(jobNumbers)
-    setCurrentQuoteJobsFromItemIds(existingJob.items.map((item) => item.id), jobNumbers)
+    setCurrentQuoteJobsFromItems(existingJob.items)
     setSearchQuery('')
     setCurrentPage(1)
     setExistingImportedJobModal(null)
@@ -829,6 +799,9 @@ export default function JobsQuotingList() {
       if (!data.user) {
         navigate('/quotelogin')
       } else {
+        const currentJobs = getStoredCurrentQuoteJobs(data.user.id)
+        setCurrentQuoteJobNumbers(currentJobs.jobNumbers)
+        setCurrentQuoteItemIds(currentJobs.itemIds)
         setUser(data.user)
       }
       setAuthLoading(false)
@@ -836,6 +809,7 @@ export default function JobsQuotingList() {
   }, [navigate])
 
   const handleSignOut = async () => {
+    if (user) window.sessionStorage.removeItem(`${currentQuoteJobsStorageKey}:${user.id}`)
     if (supabase) await supabase.auth.signOut()
     navigate('/quotelogin')
   }
@@ -1191,7 +1165,7 @@ export default function JobsQuotingList() {
         setMessage(`Found matching job ${existingJobNumbers.join(', ')}.`)
         setExistingImportedJobModal({ jobNumbers: existingJobNumbers, items: existingItems })
         setPinnedImportedJobNumbers(existingJobNumbers)
-        setCurrentQuoteJobsFromItemIds(existingItems.map((item) => item.id), existingJobNumbers)
+        setCurrentQuoteJobsFromItems(existingItems)
         setSearchQuery('')
         setCurrentPage(1)
         await loadQuotingData(allJobsSectionId)
@@ -1210,7 +1184,23 @@ export default function JobsQuotingList() {
         }
         const visibleJobNumbers = displayedJobNumbers.length ? displayedJobNumbers : jobNumbers
         setPinnedImportedJobNumbers(visibleJobNumbers)
-        setCurrentQuoteJobsFromJobNumbers(visibleJobNumbers)
+        const itemIds = existingItems.map((item) => item.id)
+        const numberedItems = existingItems.map(getItemJobNumber)
+        const fallbackJobNumbers = []
+        for (const row of importedRows) {
+          const rowIds = [...(row.createdQuoteItems ?? []), ...(row.existingQuoteItems ?? [])]
+            .flatMap((item) => item.id ? [item.id] : [])
+          if (rowIds.length) {
+            itemIds.push(...rowIds)
+            if (row.jobNumber) numberedItems.push(row.jobNumber)
+          } else if (row.jobNumber) {
+            fallbackJobNumbers.push(row.jobNumber)
+          }
+        }
+        const exactJobKeys = new Set(numberedItems.flatMap(getJobNumberMatchKeys))
+        const fallback = (itemIds.length || fallbackJobNumbers.length ? fallbackJobNumbers : visibleJobNumbers)
+          .filter((jobNumber) => !getJobNumberMatchKeys(jobNumber).some((key) => exactJobKeys.has(key)))
+        setCurrentQuoteJobsFromItemIds(itemIds, fallback)
         setSearchQuery('')
         setCurrentPage(1)
         await loadQuotingData(allJobsSectionId)
@@ -1332,7 +1322,7 @@ export default function JobsQuotingList() {
 
     try {
       const result = await createJobQuotingItemFromExternalCraneDNumber(normalizedDNumber)
-      setCurrentQuoteJobsFromItemIds([result.itemId], result.jobNumber ? [result.jobNumber] : [])
+      setCurrentQuoteJobsFromItemIds([result.itemId])
       setCreateDNumberModalOpen(false)
       setCreateDNumberInput('')
       navigate(`/editable-inspection-report?jobsQuotingItemId=${encodeURIComponent(result.itemId)}`)
@@ -1522,7 +1512,14 @@ export default function JobsQuotingList() {
     <div className="min-h-screen bg-[#edf1f7] text-[var(--deshazo-text)]">
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between bg-[var(--deshazo-blue)] px-4 text-white shadow-sm">
         <div className="flex items-center gap-3">
-          <InternalPortalMenuButton open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} />
+          <button
+            type="button"
+            onClick={() => navigate('/deshazo-internal-dashboard')}
+            className="rounded-md border border-white/30 bg-white/10 px-3 py-2 text-xs font-black uppercase tracking-normal text-white transition hover:bg-white/20"
+            aria-label="Home"
+          >
+            Home
+          </button>
         </div>
 
         <div className="text-sm font-black tracking-wide">DESHAZO Quote Builder</div>
@@ -2005,7 +2002,6 @@ export default function JobsQuotingList() {
       ) : null}
 
       <main className="flex h-[calc(100vh-56px)] overflow-hidden bg-[#f4f7fb]">
-        {menuOpen && <InternalPortalMenu userId={user?.id} />}
         <aside
           className={`relative hidden shrink-0 flex-col border-r border-[#d3dbea] bg-[#f8fbff] shadow-sm transition-[width] duration-200 lg:flex ${
             inspectionRunsCollapsed ? 'w-[42px]' : 'w-[300px]'

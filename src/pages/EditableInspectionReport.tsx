@@ -1033,6 +1033,7 @@ const isBlankQuoteItem = (item: JobsQuotingItem) => {
 
 const isDNumberOnlyQuoteItem = (item: JobsQuotingItem) => {
   if (isBlankQuoteItem(item)) return true
+  if (item.deshazoExternalInspectionReportWorkOrderId) return false
 
   const splitType = getNormalizedQuoteSplitType(item.splitType)
   if (splitType.includes('d_number') && !splitType.includes('inspection_report')) return true
@@ -4487,6 +4488,7 @@ export default function EditableInspectionReport({
       ...currentEditableReportPayload,
       id: currentEditableReportId || currentJobsQuotingItemId,
       jobsQuotingItemId: currentJobsQuotingItemId,
+      sourceJobNumber: currentJobsQuotingItem?.deshazoExternalInspectionReportWorkOrderId ? currentJobsQuotingItem.jobNumber : undefined,
       reportName,
       sourceDocumentName: currentSourceDocumentName,
     })
@@ -4502,6 +4504,7 @@ export default function EditableInspectionReport({
   }, [
     currentEditableReportId,
     currentEditableReportPayload,
+    currentJobsQuotingItem,
     currentJobsQuotingItemId,
     currentReportName,
     currentSourceDocumentName,

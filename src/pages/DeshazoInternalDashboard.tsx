@@ -1,4 +1,4 @@
-import { InternalPortalMenu, InternalPortalMenuButton } from '../components/InternalPortalMenu'
+import { InternalPortalMenu } from '../components/InternalPortalMenu'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
@@ -79,7 +79,16 @@ export default function DeshazoInternalDashboard() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--deshazo-text)]">
       <header className="sticky top-0 z-40 bg-[var(--deshazo-blue)] px-5 py-3 shadow-sm">
         <div className="flex w-full items-center justify-between gap-4">
-          <InternalPortalMenuButton open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} />
+          <button
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+            className="inline-flex min-w-[120px] items-center justify-center gap-2 rounded-md border-2 border-white/80 px-6 py-2.5 text-base font-semibold text-white transition hover:bg-white/10"
+          >
+            <span>Menu</span>
+            <span aria-hidden="true" className="text-xs">
+              {menuOpen ? '⌃' : '⌄'}
+            </span>
+          </button>
 
           <DNumberSearchBar />
 

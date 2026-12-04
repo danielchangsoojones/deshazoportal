@@ -1,3 +1,4 @@
+import { normalizeQuoteJobNumber, resolveQuoteJobNumber } from './quoteJobNumber'
 import { supabase } from './supabase'
 
 const defaultInspectionSplitBackendUrl =
@@ -177,6 +178,7 @@ export type ExternalInspectionReportQuoteImportResult = {
     purchaseOrders?: string[]
     refreshedIncompleteReport?: boolean
     refreshReason?: string | null
+    createdQuoteItems?: Array<{ id?: string }>
     existingQuoteItems?: Array<{
       id?: string
       dNumber?: string | null
@@ -334,7 +336,7 @@ export function mapJobsQuotingItem(row: JobsQuotingItemRow): JobsQuotingItem {
     uploadedByUserId: row.uploaded_by_user_id ?? null,
     editableDocumentId: row.editable_document_id,
     documentName: row.document_name,
-    jobNumber: row.job_number ?? '',
+    jobNumber: resolveQuoteJobNumber(row.job_number, row.extraction_data?.job_number),
     jobType: row.job_type ?? getExtractedJobType(row.extraction_data) ?? '',
     dNumber: row.d_number ?? '',
     deshazoExternalInspectionReportWorkOrderId: row.deshazo_external_inspection_report_work_order_id,
@@ -392,7 +394,7 @@ async function fillMissingExternalJobNumbers(items: JobsQuotingItem[]): Promise<
 
     ;(data ?? []).forEach((row) => {
       const workOrderId = Number(row.work_order_id)
-      const jobNumber = typeof row.job_no === 'string' ? row.job_no.trim() : ''
+      const jobNumber = normalizeQuoteJobNumber(row.job_no)
       if (jobNumber) jobNumbersByWorkOrderId.set(workOrderId, jobNumber)
     })
   }
@@ -892,7 +894,8 @@ export async function getJobsQuotingItem(itemId: string): Promise<JobsQuotingIte
     throw new Error(error.message)
   }
 
-  return mapJobsQuotingItem(data as JobsQuotingItemRow)
+  const [item] = await fillMissingExternalJobNumbers([mapJobsQuotingItem(data as JobsQuotingItemRow)])
+  return item
 }
 
 export async function deleteJobsQuotingItem(itemId: string) {
