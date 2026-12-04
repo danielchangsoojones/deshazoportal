@@ -1,24 +1,20 @@
 import { InternalPortalMenu, InternalPortalMenuButton } from '../components/InternalPortalMenu'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
 import DNumberSearchBar from '../components/DNumberSearchBar'
 import ProfileMenu from '../components/ProfileMenu'
-import { getCustomerPortals, type CustomerPortal } from '../lib/customerPortals'
+import { customerPortalsPageSize, getCustomerPortalsPage, type CustomerPortal } from '../lib/customerPortals'
 import { supabase, isConfigured } from '../lib/supabase'
 import { usePortalMenu } from '../lib/usePortalMenu'
-
-function matchesCustomerSearch(portal: CustomerPortal, query: string) {
-  const normalizedQuery = query.trim().toLowerCase()
-  if (!normalizedQuery) return true
-
-  return [portal.label, portal.customer, portal.href].some((value) => value.toLowerCase().includes(normalizedQuery))
-}
 
 export default function CustomerPortals() {
   const [user, setUser] = useState<User | null>(null)
   const [portals, setPortals] = useState<CustomerPortal[]>([])
   const [query, setQuery] = useState('')
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(0)
+  const [hasNextPage, setHasNextPage] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const { menuOpen, setMenuOpen } = usePortalMenu(false)
@@ -32,7 +28,7 @@ export default function CustomerPortals() {
 
     let isMounted = true
 
-    supabase.auth.getUser().then(async ({ data }) => {
+    supabase.auth.getUser().then(({ data }) => {
       if (!isMounted) return
 
       if (!data.user) {
@@ -41,20 +37,6 @@ export default function CustomerPortals() {
       }
 
       setUser(data.user)
-
-      try {
-        const nextPortals = await getCustomerPortals()
-        if (isMounted) {
-          setPortals(nextPortals)
-          setError('')
-        }
-      } catch (err) {
-        if (isMounted) {
-          setError(err instanceof Error ? err.message : 'Unable to load customer portals.')
-        }
-      } finally {
-        if (isMounted) setLoading(false)
-      }
     })
 
     return () => {
@@ -62,10 +44,38 @@ export default function CustomerPortals() {
     }
   }, [navigate])
 
-  const filteredPortals = useMemo(
-    () => portals.filter((portal) => matchesCustomerSearch(portal, query)),
-    [portals, query],
-  )
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearch(query.trim())
+      setPage(0)
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [query])
+
+  useEffect(() => {
+    if (!user) return
+
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+
+    async function loadPage() {
+      try {
+        const result = await getCustomerPortalsPage({ page, search, signal: controller.signal })
+        if (controller.signal.aborted) return
+        setPortals(result.portals)
+        setHasNextPage(result.hasNextPage)
+      } catch (err) {
+        if (controller.signal.aborted) return
+        setError(err instanceof Error ? err.message : 'Unable to load customer portals.')
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+
+    void loadPage()
+    return () => controller.abort()
+  }, [page, search, user])
 
   const handleSignOut = async () => {
     if (supabase) await supabase.auth.signOut()
@@ -124,8 +134,8 @@ export default function CustomerPortals() {
                 <h1 className="text-[24px] font-extrabold leading-tight tracking-[-0.03em] text-[var(--deshazo-text)]">
                   Master Customer Portal List
                 </h1>
-                <p className="text-sm font-semibold text-[rgba(21,24,33,0.62)]">
-                  {loading ? 'Loading portals...' : `${filteredPortals.length} of ${portals.length} portals`}
+                <p role="status" className="text-sm font-semibold text-[rgba(21,24,33,0.62)]">
+                  {loading ? 'Loading portals...' : error ? 'Could not load portals' : portals.length === 0 ? '0 portals' : `${page * customerPortalsPageSize + 1}–${page * customerPortalsPageSize + portals.length} portals`}
                 </p>
               </div>
               <Link
@@ -140,12 +150,12 @@ export default function CustomerPortals() {
               <div className="px-5 py-8 text-sm font-semibold text-red-700">{error}</div>
             ) : loading ? (
               <div className="px-5 py-8 text-sm font-semibold text-[rgba(21,24,33,0.65)]">Loading customer portals...</div>
-            ) : filteredPortals.length === 0 ? (
+            ) : portals.length === 0 ? (
               <div className="px-5 py-8 text-sm font-semibold text-[rgba(21,24,33,0.65)]">No customer portals match your search.</div>
             ) : (
               <div className="max-h-[calc(100vh-280px)] overflow-auto">
                 <ul className="divide-y divide-[var(--deshazo-border)]">
-                  {filteredPortals.map((portal) => (
+                  {portals.map((portal) => (
                     <li key={portal.customer}>
                       <Link
                         to={portal.href}
@@ -158,6 +168,27 @@ export default function CustomerPortals() {
                   ))}
                 </ul>
               </div>
+            )}
+            {(page > 0 || hasNextPage) && (
+              <nav aria-label="Customer portal pages" className="flex items-center justify-between gap-4 border-t border-[var(--deshazo-border)] px-5 py-4">
+                <button
+                  type="button"
+                  onClick={() => setPage((previous) => Math.max(0, previous - 1))}
+                  disabled={loading || page === 0}
+                  className="rounded-md border border-[var(--deshazo-border)] px-4 py-2 text-sm font-bold disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <span className="text-sm font-semibold">Page {page + 1}</span>
+                <button
+                  type="button"
+                  onClick={() => setPage((previous) => previous + 1)}
+                  disabled={loading || Boolean(error) || !hasNextPage}
+                  className="rounded-md border border-[var(--deshazo-border)] px-4 py-2 text-sm font-bold disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </nav>
             )}
           </section>
         </section>
