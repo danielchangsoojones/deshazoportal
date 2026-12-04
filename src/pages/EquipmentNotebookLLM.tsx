@@ -1,3 +1,4 @@
+import { InternalPortalMenu, InternalPortalMenuButton } from '../components/InternalPortalMenu'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
@@ -638,7 +639,8 @@ export default function EquipmentNotebookLLM({ embedded = false }: { embedded?: 
   const [searchParams] = useSearchParams()
   const jobsQuotingItemId = searchParams.get('jobsQuotingItemId')?.trim() || ''
   const editableReportId = searchParams.get('editableReportId')?.trim() || ''
-  const loginPath = location.pathname === '/equipment-notebook-llm' ? '/quotelogin' : customerPath('/login')
+  const isInternalNotebook = location.pathname === '/equipment-notebook-llm'
+  const loginPath = isInternalNotebook ? '/quotelogin' : customerPath('/login')
 
   const activeMenuItems = useDeveloperMenuItems(menuItems, 'Equipment Notebook LLM')
 
@@ -1122,6 +1124,9 @@ export default function EquipmentNotebookLLM({ embedded = false }: { embedded?: 
     <div className="h-screen overflow-hidden bg-[#eef1f4] text-[#18202b]">
       {!embedded ? <header className="sticky top-0 z-40 border-b border-[#d9dee8] bg-white/95 px-5 py-3 shadow-[0_18px_50px_-42px_rgba(15,23,42,0.55)] backdrop-blur">
         <div className="flex w-full items-center justify-between gap-4">
+          {isInternalNotebook
+            ? <InternalPortalMenuButton open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} />
+            : (
           <button
             type="button"
             onClick={() => setMenuOpen((open) => !open)}
@@ -1132,6 +1137,7 @@ export default function EquipmentNotebookLLM({ embedded = false }: { embedded?: 
               {menuOpen ? '^' : 'v'}
             </span>
           </button>
+            )}
 
           <div className="text-right">
             <h1 className="!m-0 !text-[22px] !font-black !leading-tight tracking-[0] text-[#18202b]">Equipment Notebook · Green Files</h1>
@@ -1141,7 +1147,8 @@ export default function EquipmentNotebookLLM({ embedded = false }: { embedded?: 
       </header> : null}
 
       <main className={`flex min-h-0 w-full items-stretch ${embedded ? 'h-screen' : 'h-[calc(100vh-60px)]'}`}>
-        {!embedded && menuOpen && (
+        {isInternalNotebook && menuOpen && <InternalPortalMenu userId={user.id} />}
+        {!embedded && !isInternalNotebook && menuOpen && (
           <aside className="hidden h-full w-[268px] shrink-0 border-r border-[#d9dee8] bg-[#f8fafc] lg:flex lg:flex-col">
             <div className="flex-1 px-4 py-5">
               <div className="rounded-lg border border-[#dfe5ee] bg-white p-3 shadow-[0_18px_50px_-44px_rgba(15,23,42,0.5)]">

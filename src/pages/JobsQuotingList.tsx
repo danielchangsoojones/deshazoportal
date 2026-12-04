@@ -1,3 +1,5 @@
+import { usePortalMenu } from '../lib/usePortalMenu'
+import { InternalPortalMenu, InternalPortalMenuButton } from '../components/InternalPortalMenu'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
@@ -633,6 +635,7 @@ export default function JobsQuotingList() {
   const giantPdfInputRef = useRef<HTMLInputElement>(null)
   const uploadMenuRef = useRef<HTMLDivElement | null>(null)
   const blankQuoteCreateInFlight = useRef(false)
+  const { menuOpen, setMenuOpen } = usePortalMenu(false)
   const navigate = useNavigate()
 
   const runsById = useMemo(() => new Map(runs.map((run) => [run.id, run])), [runs])
@@ -1519,14 +1522,7 @@ export default function JobsQuotingList() {
     <div className="min-h-screen bg-[#edf1f7] text-[var(--deshazo-text)]">
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between bg-[var(--deshazo-blue)] px-4 text-white shadow-sm">
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => navigate('/deshazo-internal-dashboard')}
-            className="rounded-md border border-white/30 bg-white/10 px-3 py-2 text-xs font-black uppercase tracking-normal text-white transition hover:bg-white/20"
-            aria-label="Home"
-          >
-            Home
-          </button>
+          <InternalPortalMenuButton open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} />
         </div>
 
         <div className="text-sm font-black tracking-wide">DESHAZO Quote Builder</div>
@@ -2009,6 +2005,7 @@ export default function JobsQuotingList() {
       ) : null}
 
       <main className="flex h-[calc(100vh-56px)] overflow-hidden bg-[#f4f7fb]">
+        {menuOpen && <InternalPortalMenu userId={user?.id} />}
         <aside
           className={`relative hidden shrink-0 flex-col border-r border-[#d3dbea] bg-[#f8fbff] shadow-sm transition-[width] duration-200 lg:flex ${
             inspectionRunsCollapsed ? 'w-[42px]' : 'w-[300px]'

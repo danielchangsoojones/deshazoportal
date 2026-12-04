@@ -1,3 +1,5 @@
+import { usePortalMenu } from '../lib/usePortalMenu'
+import { InternalPortalMenu, InternalPortalMenuButton } from '../components/InternalPortalMenu'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
@@ -478,6 +480,7 @@ export default function QualityControl() {
   const [leftUpload, setLeftUpload] = useState<PdfUploadState>(() => emptyUploadState())
   const [rightUpload, setRightUpload] = useState<PdfUploadState>(() => emptyUploadState())
   const extractionRunId = useRef(0)
+  const { menuOpen, setMenuOpen } = usePortalMenu(false)
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -634,14 +637,7 @@ export default function QualityControl() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--deshazo-text)]">
       <header className="sticky top-0 z-40 bg-[var(--deshazo-blue)] px-5 py-3 shadow-sm">
         <div className="flex w-full items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={() => navigate('/deshazo-internal-dashboard')}
-            className="rounded-md border border-white/30 bg-white/10 px-3 py-2 text-xs font-black uppercase tracking-normal text-white transition hover:bg-white/20"
-            aria-label="Home"
-          >
-            Home
-          </button>
+          <InternalPortalMenuButton open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} />
 
           <DNumberSearchBar />
 
@@ -650,6 +646,7 @@ export default function QualityControl() {
       </header>
 
       <main className="flex w-full items-stretch">
+        {menuOpen && <InternalPortalMenu userId={user?.id} />}
         <section className="flex min-w-0 flex-1 flex-col px-5 py-5 sm:px-8 lg:px-10">
           <div className="mb-8 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <div>

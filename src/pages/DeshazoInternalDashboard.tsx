@@ -1,12 +1,12 @@
+import { InternalPortalMenu, InternalPortalMenuButton } from '../components/InternalPortalMenu'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
 import DNumberSearchBar from '../components/DNumberSearchBar'
 import { DeveloperBadge } from '../components/DeveloperBadge'
 import ProfileMenu from '../components/ProfileMenu'
-import { getInternalDashboardMenuItems, internalDashboardCards } from '../lib/internalDashboardCards'
+import { internalDashboardCards } from '../lib/internalDashboardCards'
 import { supabase, isConfigured } from '../lib/supabase'
-import { getUserDisplayName, getUserInitials } from '../lib/userProfile'
 import { getCurrentUserTag, type UserTag } from '../lib/userTags'
 import { usePortalMenu } from '../lib/usePortalMenu'
 
@@ -17,11 +17,6 @@ export default function DeshazoInternalDashboard() {
   const [authMessage, setAuthMessage] = useState('')
   const { menuOpen, setMenuOpen } = usePortalMenu(false)
   const navigate = useNavigate()
-
-  const menuItems = useMemo(
-    () => getInternalDashboardMenuItems('/deshazo-internal-dashboard', userTag === 'developer'),
-    [userTag],
-  )
 
   const visibleCards = useMemo(
     () => internalDashboardCards.filter((card) => userTag === 'developer' || !card.developerOnly),
@@ -80,23 +75,11 @@ export default function DeshazoInternalDashboard() {
     )
   }
 
-  const fullName = getUserDisplayName(user)
-  const initials = getUserInitials(user)
-
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--deshazo-text)]">
       <header className="sticky top-0 z-40 bg-[var(--deshazo-blue)] px-5 py-3 shadow-sm">
         <div className="flex w-full items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            className="inline-flex min-w-[120px] items-center justify-center gap-2 rounded-md border-2 border-white/80 px-6 py-2.5 text-base font-semibold text-white transition hover:bg-white/10"
-          >
-            <span>Menu</span>
-            <span aria-hidden="true" className="text-xs">
-              {menuOpen ? '⌃' : '⌄'}
-            </span>
-          </button>
+          <InternalPortalMenuButton open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} />
 
           <DNumberSearchBar />
 
@@ -105,44 +88,7 @@ export default function DeshazoInternalDashboard() {
       </header>
 
       <main className="flex w-full items-stretch">
-        {menuOpen && (
-          <aside className="sticky top-[60px] hidden h-[calc(100vh-60px)] w-[268px] shrink-0 border-r border-[var(--deshazo-border)] bg-white lg:flex lg:flex-col">
-            <div className="flex-1 px-4 py-5">
-              <div className="rounded-[24px] border border-[var(--deshazo-border)] bg-[var(--deshazo-surface)]/50 p-4">
-                <nav className="space-y-2">
-                  {menuItems.map((item) => (
-                    <Link
-                      key={item.label}
-                      to={item.href}
-                      className={`flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-[15px] font-medium transition ${
-                        item.active
-                          ? 'bg-[#dbe5ff] text-[var(--deshazo-text)] shadow-[inset_0_0_0_1px_rgba(47,86,166,0.06)]'
-                          : 'text-[rgba(21,24,33,0.7)] hover:bg-white'
-                      }`}
-                    >
-                      <span>{item.label}</span>
-                      {item.developerOnly ? <DeveloperBadge /> : null}
-                    </Link>
-                  ))}
-                </nav>
-              </div>
-            </div>
-
-            <div className="border-t border-[var(--deshazo-border)] px-4 py-4">
-              <div className="rounded-2xl bg-[var(--deshazo-surface)] px-3 py-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-sm font-extrabold text-[var(--deshazo-blue)] shadow-[0_10px_24px_-18px_rgba(47,86,166,0.45)]">
-                    {initials}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-[15px] font-bold text-[var(--deshazo-text)]">{fullName}</p>
-                    <p className="truncate text-[14px] text-[rgba(21,24,33,0.55)]">{user.email}</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </aside>
-        )}
+        {menuOpen && <InternalPortalMenu profile={user} developer={userTag === 'developer'} />}
 
         <section className="min-w-0 flex-1 px-5 py-5 sm:px-8 lg:px-10">
           <div className="mb-8">

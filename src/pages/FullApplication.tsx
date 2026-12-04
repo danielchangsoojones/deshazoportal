@@ -1,3 +1,4 @@
+import { InternalPortalMenu, InternalPortalMenuButton } from '../components/InternalPortalMenu'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -198,6 +199,7 @@ export default function FullApplication({ sampleMode = false }: { sampleMode?: b
   const location = useLocation()
   const basePath = sampleMode ? '/full-application-sample' : '/full-application'
   const isLocalOnlyScreen = !sampleMode && isLocalOnlyScreenPath(location.pathname)
+  const [portalMenuOpen, setPortalMenuOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
     typeof window !== 'undefined' && window.localStorage.getItem('deshazo-full-application-sidebar-collapsed') === 'true',
   )
@@ -487,6 +489,13 @@ export default function FullApplication({ sampleMode = false }: { sampleMode?: b
           <span aria-hidden="true" className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 text-[15px] text-[#bbc2c8]">×</span>
           <span aria-hidden="true" className="pointer-events-none absolute right-0 top-2 h-6 w-8 border-l border-[#d7dde2] text-center text-[15px] leading-5 text-[#9da7b0]">⌄</span>
         </div>
+
+        {!sampleMode && !sidebarCollapsed && (
+          <div className="mt-5 space-y-3">
+            <InternalPortalMenuButton open={portalMenuOpen} onToggle={() => setPortalMenuOpen((open) => !open)} />
+            {portalMenuOpen && <InternalPortalMenu developer embedded />}
+          </div>
+        )}
 
         <nav aria-label="Full application navigation" className={`${sidebarCollapsed ? 'mt-5 space-y-2' : 'mt-5 space-y-3'}`}>
           {menuSections.map((section) => {
