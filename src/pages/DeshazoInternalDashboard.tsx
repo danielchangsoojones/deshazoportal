@@ -2,7 +2,6 @@ import { InternalPortalMenu } from '../components/InternalPortalMenu'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
-import DNumberSearchBar from '../components/DNumberSearchBar'
 import { DeveloperBadge } from '../components/DeveloperBadge'
 import ProfileMenu from '../components/ProfileMenu'
 import { internalDashboardCards } from '../lib/internalDashboardCards'
@@ -89,8 +88,6 @@ export default function DeshazoInternalDashboard() {
               {menuOpen ? '⌃' : '⌄'}
             </span>
           </button>
-
-          <DNumberSearchBar />
 
           <ProfileMenu user={user} onSignOut={handleSignOut} />
         </div>
