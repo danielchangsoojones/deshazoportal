@@ -95,9 +95,10 @@ export default function WabashAssetCrossReference() {
   const visibleRows = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return rows.filter((row) => {
-      if (plant !== 'All plants' && row.plant !== plant) return false
+      if (plant !== 'All plants' && row.plant?.trim() !== plant) return false
       if (status !== 'All matches' && row.match_status !== status.toLowerCase()) return false
       if (!needle) return true
+      if (row.plant?.trim().toLowerCase() === 'laf north' && 'lafayette north'.includes(needle)) return true
       return [row.wabash_asset_number, row.d_number, row.serial_number, row.plant, row.location, row.equipment_type, ...row.candidate_d_numbers]
         .some((value) => value?.toLowerCase().includes(needle))
     })
