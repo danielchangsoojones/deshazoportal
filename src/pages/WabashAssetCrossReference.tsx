@@ -30,6 +30,14 @@ const statusLabel: Record<WabashAssetRow['match_status'], string> = {
   confirmed: 'Confirmed', candidate: 'Candidate', review: 'Review', unmatched: 'Unmatched',
 }
 
+const lafayetteNorth = 'Lafayette North'
+
+function getPlantLabel(plant: string | null) {
+  const name = plant?.trim() ?? ''
+  const normalized = name.toLowerCase()
+  return normalized === 'laf north' || normalized === lafayetteNorth.toLowerCase() ? lafayetteNorth : name
+}
+
 export default function WabashAssetCrossReference() {
   const [user, setUser] = useState<User | null>(null)
   const [userTag, setUserTag] = useState<UserTag | null>(null)
@@ -91,15 +99,16 @@ export default function WabashAssetCrossReference() {
     if (user) void loadData()
   }, [user])
 
-  const plants = useMemo(() => ['All plants', ...Array.from(new Set(rows.map((row) => row.plant?.trim()).filter((value): value is string => Boolean(value)))).sort()], [rows])
+  const plants = useMemo(() => ['All plants', ...Array.from(new Set(rows.map((row) => getPlantLabel(row.plant)).filter(Boolean))).sort()], [rows])
   const visibleRows = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return rows.filter((row) => {
-      if (plant !== 'All plants' && row.plant?.trim() !== plant) return false
+      const plantLabel = getPlantLabel(row.plant)
+      if (plant !== 'All plants' && plantLabel !== plant) return false
       if (status !== 'All matches' && row.match_status !== status.toLowerCase()) return false
       if (!needle) return true
-      if (row.plant?.trim().toLowerCase() === 'laf north' && 'lafayette north'.includes(needle)) return true
-      return [row.wabash_asset_number, row.d_number, row.serial_number, row.plant, row.location, row.equipment_type, ...row.candidate_d_numbers]
+      if (plantLabel === lafayetteNorth && 'laf north'.includes(needle)) return true
+      return [row.wabash_asset_number, row.d_number, row.serial_number, plantLabel, row.location, row.equipment_type, ...row.candidate_d_numbers]
         .some((value) => value?.toLowerCase().includes(needle))
     })
   }, [plant, query, rows, status])
@@ -182,7 +191,7 @@ export default function WabashAssetCrossReference() {
             <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-slate-600"><span>{visibleRows.length.toLocaleString()} rows shown</span><span>{rows.filter((row) => row.match_status === 'confirmed').length.toLocaleString()} confirmed D-number links</span><span>{rows.filter((row) => row.match_status === 'review').length.toLocaleString()} require review</span></div>
           </section>
           <section className="overflow-hidden rounded-xl border border-[var(--deshazo-border)] bg-white shadow-sm">
-            <div className="overflow-x-auto"><table className="min-w-[1100px] w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>{['Plant / Location', 'Wabash Asset #', 'Equipment', 'Serial #', 'DeShazo D#', 'Match'].map((heading) => <th key={heading} className="px-4 py-3">{heading}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{visibleRows.map((row) => <tr key={row.id} className="align-top hover:bg-slate-50/80"><td className="px-4 py-3"><div className="font-bold">{row.plant || 'Plant not listed'}</div><div className="mt-1 max-w-[300px] text-xs text-slate-500">{row.location || 'Location not listed'}</div></td><td className="px-4 py-3 font-bold">{row.wabash_asset_number}</td><td className="px-4 py-3"><div>{row.equipment_type || '—'}</div>{row.rated_capacity ? <div className="mt-1 text-xs text-slate-500">{row.rated_capacity} lb</div> : null}</td><td className="px-4 py-3">{row.serial_number || '—'}</td><td className="px-4 py-3">{row.d_number ? <Link to={`${customerPath('/asset-info')}?unit_id=${encodeURIComponent(row.d_number)}`} className="font-bold text-blue-700 underline">{row.d_number}</Link> : row.candidate_d_numbers.length ? <span title={row.candidate_d_numbers.join(', ')}>{row.candidate_d_numbers.join(', ')}</span> : '—'}{row.match_method ? <div className="mt-1 max-w-[280px] text-[11px] text-slate-500">{row.match_method}</div> : null}</td><td className="px-4 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${row.match_status === 'confirmed' ? 'bg-emerald-100 text-emerald-800' : row.match_status === 'candidate' ? 'bg-amber-100 text-amber-900' : row.match_status === 'review' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-600'}`}>{statusLabel[row.match_status]}</span></td></tr>)}{!loading && visibleRows.length === 0 ? <tr><td colSpan={6} className="px-4 py-12 text-center text-slate-500">No imported equipment rows match these filters.</td></tr> : null}</tbody></table></div>
+            <div className="overflow-x-auto"><table className="min-w-[1100px] w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>{['Plant / Location', 'Wabash Asset #', 'Equipment', 'Serial #', 'DeShazo D#', 'Match'].map((heading) => <th key={heading} className="px-4 py-3">{heading}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{visibleRows.map((row) => <tr key={row.id} className="align-top hover:bg-slate-50/80"><td className="px-4 py-3"><div className="font-bold">{getPlantLabel(row.plant) || 'Plant not listed'}</div><div className="mt-1 max-w-[300px] text-xs text-slate-500">{row.location || 'Location not listed'}</div></td><td className="px-4 py-3 font-bold">{row.wabash_asset_number}</td><td className="px-4 py-3"><div>{row.equipment_type || '—'}</div>{row.rated_capacity ? <div className="mt-1 text-xs text-slate-500">{row.rated_capacity} lb</div> : null}</td><td className="px-4 py-3">{row.serial_number || '—'}</td><td className="px-4 py-3">{row.d_number ? <Link to={`${customerPath('/asset-info')}?unit_id=${encodeURIComponent(row.d_number)}`} className="font-bold text-blue-700 underline">{row.d_number}</Link> : row.candidate_d_numbers.length ? <span title={row.candidate_d_numbers.join(', ')}>{row.candidate_d_numbers.join(', ')}</span> : '—'}{row.match_method ? <div className="mt-1 max-w-[280px] text-[11px] text-slate-500">{row.match_method}</div> : null}</td><td className="px-4 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${row.match_status === 'confirmed' ? 'bg-emerald-100 text-emerald-800' : row.match_status === 'candidate' ? 'bg-amber-100 text-amber-900' : row.match_status === 'review' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-600'}`}>{statusLabel[row.match_status]}</span></td></tr>)}{!loading && visibleRows.length === 0 ? <tr><td colSpan={6} className="px-4 py-12 text-center text-slate-500">No imported equipment rows match these filters.</td></tr> : null}</tbody></table></div>
             {loading ? <div className="p-8 text-center text-slate-500">Loading equipment rows…</div> : null}
           </section>
           <section className="mt-6 rounded-xl border border-[var(--deshazo-border)] bg-white p-4 shadow-sm"><h2 className="text-lg font-black">Source workbooks</h2>{imports.length ? <ul className="mt-3 divide-y divide-slate-100">{imports.map((item) => <li key={item.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span className="font-semibold">{item.file_name}{item.is_duplicate ? ' (duplicate workbook)' : ''}</span><span className="text-slate-500">{item.source_row_count.toLocaleString()} equipment rows · {new Date(item.imported_at).toLocaleDateString()}</span></li>)}</ul> : <p className="mt-2 text-sm text-slate-500">No source workbooks imported yet.</p>}</section>
