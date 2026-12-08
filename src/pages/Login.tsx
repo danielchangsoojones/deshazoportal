@@ -10,6 +10,7 @@ type LoginProps = {
   redirectIfAuthenticated?: boolean
   useCustomerRedirect?: boolean
   showSignup?: boolean
+  confirmationPath?: string
 }
 
 export default function Login({
@@ -18,6 +19,7 @@ export default function Login({
   redirectIfAuthenticated = false,
   useCustomerRedirect = true,
   showSignup = true,
+  confirmationPath,
 }: LoginProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -93,7 +95,7 @@ export default function Login({
       const { error } = await supabase.auth.resend({
         type: 'signup',
         email: email.trim(),
-        options: { emailRedirectTo: `${window.location.origin}${customerPath('/login')}` },
+        options: { emailRedirectTo: `${window.location.origin}${confirmationPath ?? customerPath('/login')}` },
       })
 
       if (error) setError(error.message)
@@ -190,7 +192,13 @@ export default function Login({
         </form>
 
         </section>
-        {showSignup && <Signup embedded />}
+        {showSignup && (
+          <Signup
+            embedded
+            redirectTo={useCustomerRedirect ? undefined : resolvedRedirectTo}
+            confirmationPath={confirmationPath}
+          />
+        )}
         </div>
         </div>
       </div>

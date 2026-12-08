@@ -3,9 +3,13 @@ import { useNavigate } from 'react-router-dom'
 import { supabase, isConfigured } from '../lib/supabase'
 import { useCustomerPath } from '../lib/customerRouting'
 
-type SignupProps = { embedded?: boolean }
+type SignupProps = {
+  embedded?: boolean
+  redirectTo?: string
+  confirmationPath?: string
+}
 
-export default function Signup({ embedded = false }: SignupProps) {
+export default function Signup({ embedded = false, redirectTo, confirmationPath }: SignupProps) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -36,7 +40,10 @@ export default function Signup({ embedded = false }: SignupProps) {
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { full_name: name } },
+      options: {
+        data: { full_name: name },
+        ...(confirmationPath && { emailRedirectTo: `${window.location.origin}${confirmationPath}` }),
+      },
     })
 
     if (error) {
@@ -48,7 +55,7 @@ export default function Signup({ embedded = false }: SignupProps) {
     } else if (data.user?.identities?.length === 0) {
       setError('An account with this email already exists. Please use the Sign in form.')
     } else if (data.session) {
-      navigate(customerPath('/dashboard'))
+      navigate(redirectTo ?? customerPath('/dashboard'))
     } else {
       setMessage('Check your email to confirm your account. Please double check your spam folder. It will be from Blockstamp: noreply@portalupdates.blockstampsf.com.')
     }
