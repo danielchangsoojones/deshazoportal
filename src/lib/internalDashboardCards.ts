@@ -40,11 +40,6 @@ export function getInternalDashboardMenuItems(includeDeveloperOnly = false) {
       href: '/deshazo-internal-dashboard',
       developerOnly: false,
     },
-    {
-      label: 'Green Files',
-      href: '/equipment-notebook-llm',
-      developerOnly: false,
-    },
     ...internalDashboardCards
       .filter((card) => includeDeveloperOnly || !card.developerOnly)
       .map((card) => ({
