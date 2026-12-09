@@ -764,6 +764,7 @@ async function fetchDeshazoExternalApi(
   path: string,
   init: RequestInit,
   searchParams?: Record<string, string>,
+  retryOnNetworkError = true,
 ) {
   const baseUrls = [deshazoExternalApiBaseUrl, ...deshazoExternalApiBaseUrlFallbacks]
   let lastError: unknown = null
@@ -780,7 +781,7 @@ async function fetchDeshazoExternalApi(
       return response
     } catch (error) {
       lastError = error
-      if (index >= baseUrls.length - 1) {
+      if (!retryOnNetworkError || index >= baseUrls.length - 1) {
         throw error
       }
     }
@@ -1063,6 +1064,8 @@ export async function syncJobsQuotingRun(runId: string): Promise<JobsQuotingRunD
   return sendToJobsQuotingBackend(inspectionSplitBackendUrl, { action: 'sync', runId })
 }
 
+export class QuoteImportResponseUnavailable extends Error {}
+
 export async function createJobQuotingItemsFromExternalInspectionReports(
   jobNumbers: string[],
 ): Promise<ExternalInspectionReportQuoteImportResult> {
@@ -1085,9 +1088,17 @@ export async function createJobQuotingItemsFromExternalInspectionReports(
       'X-Supabase-Access-Token': accessToken,
     },
     body: JSON.stringify({ jobNumbers: normalizedJobNumbers }),
-  }, { jobNumbers: normalizedJobNumbers.join(',') })
+  }, { jobNumbers: normalizedJobNumbers.join(',') }, false).catch((error: unknown) => {
+    throw new QuoteImportResponseUnavailable('The import response could not be received.', { cause: error })
+  })
 
-  const responseText = await response.text()
+  if ([502, 503, 504].includes(response.status)) {
+    throw new QuoteImportResponseUnavailable(`The import returned HTTP ${response.status}.`)
+  }
+
+  const responseText = await response.text().catch((error: unknown) => {
+    throw new QuoteImportResponseUnavailable('The import response could not be read.', { cause: error })
+  })
   let body: unknown = responseText
   try {
     body = JSON.parse(responseText)

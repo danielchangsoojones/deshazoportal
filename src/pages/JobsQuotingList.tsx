@@ -13,6 +13,7 @@ import {
   getJobsQuotingItemsForJobNumbers,
   getJobsQuotingItemsForRuns,
   getJobsQuotingRuns,
+  QuoteImportResponseUnavailable,
   saveJobsQuotingItemResult,
   syncExternalWorkOrdersForQuoting,
   syncJobsQuotingRun,
@@ -29,6 +30,7 @@ import { getCurrentUserTag, getUserDisplayNames } from '../lib/userTags'
 const activeStatuses = new Set(['uploading', 'pending', 'processing', 'needs_review'])
 const inspectionRunsCollapsedStorageKey = 'deshazo-jobs-quoting-inspection-runs-collapsed'
 const currentQuoteJobsStorageKey = 'deshazo-jobs-quoting-current-jobs'
+const quoteImportRecoveryDelaysMs = [0, 2000, 3000, 5000, 7500, 10000, 15000, 15000]
 const extractOnlyUploadMaxFilesPerRequest = 25
 const extractOnlyUploadMaxBytesPerRequest = 60 * 1024 * 1024
 const runGroupWindowMs = 10 * 60 * 1000
@@ -814,10 +816,10 @@ export default function JobsQuotingList() {
     navigate('/quotelogin')
   }
 
-  const loadQuotingData = useCallback(async (sectionId?: string) => {
+  const loadQuotingData = useCallback(async (sectionId?: string, keepMessage = false) => {
     setLoading(true)
     setItemsLoading(true)
-    setMessage('')
+    if (!keepMessage) setMessage('')
 
     try {
       const nextRuns = await getJobsQuotingRuns()
@@ -1153,13 +1155,15 @@ export default function JobsQuotingList() {
     setUploadMenuOpen(false)
     setMessage(`Checking for a matching quote job for ${jobNumbers.join(', ')}.`)
 
+    let jobsToImport: string[] = []
+    let existingItems: JobsQuotingItem[] = []
     try {
       const loadedExistingItems = getExistingImportedItemsForJobNumbers(jobNumbers, items)
       const uncachedJobNumbers = jobsWithoutQuotes(jobNumbers, loadedExistingItems)
       const additionalExistingItems = await getJobsQuotingItemsForJobNumbers(uncachedJobNumbers)
-      const existingItems = [...loadedExistingItems, ...additionalExistingItems]
+      existingItems = [...loadedExistingItems, ...additionalExistingItems]
       const existingJobNumbers = getUniqueJobNumbersForItems(existingItems, [])
-      const jobsToImport = jobsWithoutQuotes(uncachedJobNumbers, additionalExistingItems)
+      jobsToImport = jobsWithoutQuotes(uncachedJobNumbers, additionalExistingItems)
 
       if (!jobsToImport.length && existingItems.length > 0) {
         setMessage(`Found matching job ${existingJobNumbers.join(', ')}.`)
@@ -1173,7 +1177,7 @@ export default function JobsQuotingList() {
         return
       }
 
-      setMessage(`Importing quote items for ${jobsToImport.join(', ')} from synced inspection reports.`)
+      setMessage('Loading quote items for the matching jobs.')
       const result = await createJobQuotingItemsFromExternalInspectionReports(jobsToImport)
       const importedRows = result.results.filter((item) => (item.createdOrUpdated ?? 0) > 0 || (item.existingQuoteItems?.length ?? 0) > 0)
       const displayedJobNumbers = [...existingJobNumbers, ...importedRows.map((item) => item.jobNumber).filter((job): job is string => Boolean(job))]
@@ -1203,7 +1207,7 @@ export default function JobsQuotingList() {
         setCurrentQuoteJobsFromItemIds(itemIds, fallback)
         setSearchQuery('')
         setCurrentPage(1)
-        await loadQuotingData(allJobsSectionId)
+        await loadQuotingData(allJobsSectionId, true)
       }
 
       const finalImportMessage = (
@@ -1236,7 +1240,40 @@ export default function JobsQuotingList() {
       setExternalJobNumberInput('')
       setMessage(finalImportMessage)
     } catch (error) {
-      setMessage(getFriendlyImportErrorMessage(error))
+      if (!(error instanceof QuoteImportResponseUnavailable)) {
+        setMessage(getFriendlyImportErrorMessage(error))
+        return
+      }
+
+      setMessage('Loading quote items for the matching jobs.')
+      let recoveredItems: JobsQuotingItem[] = []
+      for (const delay of quoteImportRecoveryDelaysMs) {
+        if (delay > 0) await new Promise((resolve) => window.setTimeout(resolve, delay))
+        const savedItems = await getJobsQuotingItemsForJobNumbers(jobsToImport).catch(() => null)
+        if (!savedItems) continue
+
+        const previousCount = recoveredItems.length
+        recoveredItems = savedItems
+        if (previousCount > 0 && recoveredItems.length === previousCount &&
+          jobsWithoutQuotes(jobsToImport, recoveredItems).length === 0) break
+      }
+
+      if (recoveredItems.length === 0) {
+        setMessage('The import response was interrupted and no saved quote items were found yet. Check All Quote Jobs before importing again.')
+        return
+      }
+
+      const visibleJobNumbers = getUniqueJobNumbersForItems([...existingItems, ...recoveredItems], jobNumbers)
+      setPinnedImportedJobNumbers(visibleJobNumbers)
+      setCurrentQuoteJobsFromItemIds(existingItems.map((item) => item.id), visibleJobNumbers)
+      setSearchQuery('')
+      setCurrentPage(1)
+      await loadQuotingData(allJobsSectionId, true)
+      const missingJobs = jobsWithoutQuotes(jobsToImport, recoveredItems)
+      setMessage(missingJobs.length
+        ? `Found saved quote items for ${visibleJobNumbers.join(', ')}. No saved items were found yet for ${missingJobs.join(', ')}.`
+        : `Found saved quote items for ${visibleJobNumbers.join(', ')}.`)
+      if (missingJobs.length === 0) setExternalJobNumberInput('')
     } finally {
       setExternalJobImporting(false)
       setBusy(false)
