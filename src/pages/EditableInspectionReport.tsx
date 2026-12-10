@@ -39,6 +39,7 @@ import {
   getDefaultUserProfile,
   type UserProfile,
 } from '../lib/userProfile'
+import { deleteQuoteCostLine, getActiveQuoteTemplateLines, updateQuoteCostLine } from '../lib/quoteLineItems'
 import { getUserDisplayNames } from '../lib/userTags'
 
 type ReportData = Record<string, string>
@@ -58,6 +59,7 @@ type CostSection = {
   id: string
   title: string
   lineItems: RepairLineItem[]
+  deletedTemplateFields?: string[]
 }
 
 type RepairSection = {
@@ -1471,7 +1473,10 @@ const normalizeInspectionQuoteSectionLineItems = (
 ) => {
   if (!templateSection) return section.lineItems
 
-  const allowedDefinitions = getInspectionQuoteSectionLineDefinitions()
+  const allowedDefinitions = getActiveQuoteTemplateLines(
+    getInspectionQuoteSectionLineDefinitions(),
+    section.deletedTemplateFields,
+  )
   const lineItemsByField = new Map<keyof InspectionQuoteManualSectionPricing, RepairLineItem>()
   section.lineItems.forEach((lineItem) => {
     if (isRemovedInspectionQuoteLineItem(lineItem)) return
@@ -2890,7 +2895,10 @@ const getInspectionQuoteLineItemField = (lineItem: RepairLineItem): keyof Inspec
   return null
 }
 
-const buildInspectionQuoteCostSections = (settings: InspectionQuoteSettings): CostSection[] => {
+const buildInspectionQuoteCostSections = (
+  settings: InspectionQuoteSettings,
+  currentSections: CostSection[],
+): CostSection[] => {
   return settings.selectedSections.map((section) => {
     const sectionEstimator = getInspectionQuoteSectionEstimator(settings, section)
     const estimatorAssets = getInspectionEstimatorTotalAssets(sectionEstimator)
@@ -2900,10 +2908,15 @@ const buildInspectionQuoteCostSections = (settings: InspectionQuoteSettings): Co
       ? (estimatorAssets > 0 ? estimatorSellTotal / estimatorAssets : estimatorSellTotal).toFixed(2)
       : '0.00'
 
+    const sectionId = `inspection-${section.id}`
+    const deletedTemplateFields = currentSections.find((currentSection) => currentSection.id === sectionId)?.deletedTemplateFields
+    const definitions = getActiveQuoteTemplateLines(getInspectionQuoteSectionLineDefinitions(), deletedTemplateFields)
+
     return {
-      id: `inspection-${section.id}`,
+      id: sectionId,
       title: section.title,
-      lineItems: getInspectionQuoteSectionLineDefinitions().map((definition) => {
+      deletedTemplateFields,
+      lineItems: definitions.map((definition) => {
         if (definition.field === 'assets') {
           return createInspectionQuoteLineItem(`${section.id}-assets`, definition.label, assetUnitPrice, assets)
         }
@@ -3315,7 +3328,7 @@ type EditableValueProps = {
   clearOnFocus?: boolean
   clearPlaceholderTextOnFocus?: string
   onEditFocus?: () => void
-  onChange: (value: string) => void
+  onChange: (value: string) => void | false
   onDropMenuItem?: (item: MenuItem) => void
 }
 
@@ -3562,7 +3575,7 @@ function EditableValue({
         } else if (insertBulletOnEnter) {
           event.currentTarget.innerText = nextValue
         }
-        onChange(nextValue)
+        if (onChange(nextValue) === false) event.currentTarget.innerText = value
         if (linkify) setIsEditing(false)
       }}
       onKeyDown={(event) => {
@@ -5209,7 +5222,7 @@ export default function EditableInspectionReport({
       window.localStorage.setItem(storageKey, JSON.stringify(nextReport))
       return nextReport
     })
-    const nextCostSections = buildInspectionQuoteCostSections(nextSettings)
+    const nextCostSections = buildInspectionQuoteCostSections(nextSettings, costSections)
     setCostSections(saveCostSections(nextCostSections))
     setEstimateCostSectionVisibility((currentVisibility) => {
       const nextVisibility = {
@@ -5829,10 +5842,7 @@ export default function EditableInspectionReport({
                 ...section,
                 costSections: section.costSections.map((costSection) =>
                   costSection.id === costSectionId
-                    ? {
-                        ...costSection,
-                        lineItems: costSection.lineItems.filter((lineItem) => lineItem.id !== lineItemId),
-                      }
+                    ? deleteQuoteCostLine(costSection, lineItemId)
                     : costSection,
                 ),
               }
@@ -5934,7 +5944,7 @@ export default function EditableInspectionReport({
 
   const updateCostLineItem = (
     sectionId: string,
-    lineItemId: string,
+    displayedItem: RepairLineItem,
     field: 'description' | 'internalCost' | 'quantity' | 'customerPrice' | 'rate' | 'margin',
     value: string,
   ) => {
@@ -5943,49 +5953,49 @@ export default function EditableInspectionReport({
         !currentInspectionQuoteSettings.manualQuoteEdits &&
         !window.confirm('This pricing is generated from the inspection estimator. Edit this price manually?')
       ) {
-        return
+        return false
       }
       markInspectionQuoteManualPricingEdit()
     }
 
     setCostSections((currentSections) =>
       saveCostSections(
-        currentSections.map((section) =>
-          section.id === sectionId
-            ? {
-                ...section,
-                lineItems: section.lineItems.map((lineItem) => {
-                  if (lineItem.id !== lineItemId) return lineItem
-                  if (field === 'internalCost') {
-                    return {
-                      ...lineItem,
-                      internalCost: value,
-                      rate: value,
-                      margin: getUnitMargin(parseMoney(value), getCustomerUnitPrice(lineItem)).toFixed(2),
-                    }
-                  }
-                  if (field === 'customerPrice') {
-                    return {
-                      ...lineItem,
-                      customerPrice: value,
-                      margin: getUnitMargin(getInternalUnitCost(lineItem), parseMoney(value)).toFixed(2),
-                    }
-                  }
-                  if (field === 'margin') {
-                    return {
-                      ...lineItem,
-                      margin: value,
-                      customerPrice: getCustomerUnitPriceFromMargin(
-                        getInternalUnitCost(lineItem),
-                        parseMoney(value),
-                      ).toFixed(2),
-                    }
-                  }
-                  return { ...lineItem, [field]: value }
-                }),
+        currentSections.map((section) => {
+          if (section.id !== sectionId) return section
+          const template = getInspectionQuoteTemplateSectionFromCostSection(currentInspectionQuoteSettings, section)
+          const templateField = template ? getInspectionQuoteLineItemField(displayedItem) : null
+          return {
+            ...section,
+            lineItems: updateQuoteCostLine(section, displayedItem, (lineItem) => {
+              if (field === 'internalCost') {
+                return {
+                  ...lineItem,
+                  internalCost: value,
+                  rate: value,
+                  margin: getUnitMargin(parseMoney(value), getCustomerUnitPrice(lineItem)).toFixed(2),
+                }
               }
-            : section,
-        ),
+              if (field === 'customerPrice') {
+                return {
+                  ...lineItem,
+                  customerPrice: value,
+                  margin: getUnitMargin(getInternalUnitCost(lineItem), parseMoney(value)).toFixed(2),
+                }
+              }
+              if (field === 'margin') {
+                return {
+                  ...lineItem,
+                  margin: value,
+                  customerPrice: getCustomerUnitPriceFromMargin(
+                    getInternalUnitCost(lineItem),
+                    parseMoney(value),
+                  ).toFixed(2),
+                }
+              }
+              return { ...lineItem, [field]: value }
+            }, templateField),
+          }
+        }),
       ),
     )
   }
@@ -6012,19 +6022,18 @@ export default function EditableInspectionReport({
     )
   }
 
-  const removeCostLineItem = (sectionId: string, lineItemId: string) => {
+  const removeCostLineItem = (sectionId: string, lineItem: RepairLineItem) => {
     if (!confirmInspectionQuotePricingManualEdit()) return
 
     setCostSections((currentSections) =>
       saveCostSections(
-        currentSections.map((section) =>
-          section.id === sectionId
-            ? {
-                ...section,
-                lineItems: section.lineItems.filter((lineItem) => lineItem.id !== lineItemId),
-              }
-            : section,
-        ),
+        currentSections.map((section) => {
+          if (section.id !== sectionId) return section
+
+          const template = getInspectionQuoteTemplateSectionFromCostSection(currentInspectionQuoteSettings, section)
+          const templateField = template ? getInspectionQuoteLineItemField(lineItem) : null
+          return deleteQuoteCostLine(section, lineItem.id, templateField)
+        }),
       ),
     )
   }
@@ -8081,7 +8090,7 @@ export default function EditableInspectionReport({
                           <EditableValue
                             label={`${section.title} line item ${lineIndex + 1}`}
                             value={lineItem.description}
-                            onChange={(value) => updateCostLineItem(section.id, lineItem.id, 'description', value)}
+                            onChange={(value) => updateCostLineItem(section.id, lineItem, 'description', value)}
                             onDropMenuItem={(item) => addMenuItemToCostSection(section.id, item)}
                             clearOnFocus={shouldClearPlaceholderDescription(lineItem.description)}
                             onEditFocus={() => setActiveDoneLineItem(`cost-${section.id}-${lineItem.id}`)}
@@ -8092,7 +8101,7 @@ export default function EditableInspectionReport({
                           label={`${section.title} internal cost ${lineIndex + 1}`}
                           value={formatMoney(getInternalUnitCost(lineItem))}
                           numericFormat="money"
-                          onChange={(value) => updateCostLineItem(section.id, lineItem.id, 'internalCost', parseMoney(value).toFixed(2))}
+                          onChange={(value) => updateCostLineItem(section.id, lineItem, 'internalCost', parseMoney(value).toFixed(2))}
                           clearOnFocus={getInternalUnitCost(lineItem) === 0}
                           onEditFocus={() => setActiveDoneLineItem(`cost-${section.id}-${lineItem.id}`)}
                           className="min-h-[25px] border-l border-[#e5e5e5] px-2 py-1.5 text-right"
@@ -8101,7 +8110,7 @@ export default function EditableInspectionReport({
                           label={`${section.title} quantity ${lineIndex + 1}`}
                           value={lineItem.quantity}
                           numericFormat="decimal"
-                          onChange={(value) => updateCostLineItem(section.id, lineItem.id, 'quantity', value)}
+                          onChange={(value) => updateCostLineItem(section.id, lineItem, 'quantity', value)}
                           onEditFocus={() => setActiveDoneLineItem(`cost-${section.id}-${lineItem.id}`)}
                           className="min-h-[25px] border-l border-[#e5e5e5] px-2 py-1.5 text-right"
                         />
@@ -8109,7 +8118,7 @@ export default function EditableInspectionReport({
                           label={`${section.title} customer price ${lineIndex + 1}`}
                           value={formatMoney(getCustomerUnitPrice(lineItem))}
                           numericFormat="money"
-                          onChange={(value) => updateCostLineItem(section.id, lineItem.id, 'customerPrice', parseMoney(value).toFixed(2))}
+                          onChange={(value) => updateCostLineItem(section.id, lineItem, 'customerPrice', parseMoney(value).toFixed(2))}
                           clearOnFocus={getCustomerUnitPrice(lineItem) === 0}
                           onEditFocus={() => setActiveDoneLineItem(`cost-${section.id}-${lineItem.id}`)}
                           className="min-h-[25px] border-l border-[#e5e5e5] px-2 py-1.5 text-right"
@@ -8132,20 +8141,20 @@ export default function EditableInspectionReport({
                                   setActiveLineMenu('')
                                   setActiveMarginMenu(`cost-${section.id}-${lineItem.id}`)
                                   if (parseMoney(lineItem.margin) === 0) {
-                                    updateCostLineItem(section.id, lineItem.id, 'margin', '')
+                                    updateCostLineItem(section.id, lineItem, 'margin', '')
                                   }
                                 }}
                                 onChange={(event) =>
                                   updateCostLineItem(
                                     section.id,
-                                    lineItem.id,
+                                    lineItem,
                                     'margin',
                                     normalizeMarginInputValue(event.currentTarget.value),
                                   )
                                 }
                                 onBlur={() => {
                                   if (lineItem.margin.trim() === '') {
-                                    updateCostLineItem(section.id, lineItem.id, 'margin', '0')
+                                    updateCostLineItem(section.id, lineItem, 'margin', '0')
                                   }
                                 }}
                                 onKeyDown={(event) => {
@@ -8179,7 +8188,7 @@ export default function EditableInspectionReport({
                                   step="1"
                                   value={parseMoney(lineItem.margin)}
                                   onChange={(event) =>
-                                    updateCostLineItem(section.id, lineItem.id, 'margin', event.currentTarget.value)
+                                    updateCostLineItem(section.id, lineItem, 'margin', event.currentTarget.value)
                                   }
                                   className="mt-2 w-full accent-[#273f7a]"
                                 />
@@ -8225,7 +8234,7 @@ export default function EditableInspectionReport({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  removeCostLineItem(section.id, lineItem.id)
+                                  removeCostLineItem(section.id, lineItem)
                                   setActiveLineMenu('')
                                 }}
                                 className="mb-3 w-full rounded-md border border-[#e1c6c6] bg-[#fff7f7] px-3 py-2 text-left text-[12px] font-black text-[#8a1a1a] transition hover:bg-[#fcecec]"
