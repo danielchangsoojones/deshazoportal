@@ -1761,7 +1761,7 @@ export default function JobsQuotingList() {
               </div>
             ) : null}
           </div>
-          <ProfileMenu user={user} onSignOut={handleSignOut} tone="light" />
+          <ProfileMenu user={user} onSignOut={handleSignOut} tone="light" showAssignedBranches />
         </div>
       </header>
 

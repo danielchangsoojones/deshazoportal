@@ -6877,6 +6877,7 @@ export default function EditableInspectionReport({
                 onSignOut={handleSignOut}
                 onProfileUpdated={(profile) => setUserProfile(profile)}
                 tone="light"
+                showAssignedBranches
               />
             ) : null}
           </div>

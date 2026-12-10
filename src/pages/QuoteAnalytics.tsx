@@ -195,7 +195,7 @@ export default function QuoteAnalytics() {
 
           <DNumberSearchBar />
 
-          <ProfileMenu user={user} onSignOut={handleSignOut} />
+          <ProfileMenu user={user} onSignOut={handleSignOut} showAssignedBranches />
         </div>
       </header>
 

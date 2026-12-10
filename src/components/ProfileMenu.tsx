@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
+import { getCurrentUserBranches } from '../lib/userTags'
 import {
   getCurrentUserProfile,
   getDefaultUserProfile,
@@ -14,9 +15,45 @@ type ProfileMenuProps = {
   onSignOut: () => void | Promise<void>
   onProfileUpdated?: (profile: UserProfile) => void
   tone?: 'blue' | 'light'
+  showAssignedBranches?: boolean
 }
 
-export default function ProfileMenu({ user, onSignOut, onProfileUpdated, tone = 'blue' }: ProfileMenuProps) {
+function AssignedBranches({ branches, loadFailed }: { branches: string[] | null; loadFailed: boolean }) {
+  const status = loadFailed
+    ? 'Unable to load assigned branches.'
+    : branches === null
+      ? 'Loading branches…'
+      : 'No branches assigned.'
+
+  return (
+    <section aria-label="Assigned branches" className="space-y-1.5">
+      <h3 className="text-[11px] font-black uppercase tracking-[0.08em] text-[rgba(21,24,33,0.58)]">
+        Assigned branches
+      </h3>
+      <div aria-live="polite">
+        {branches?.length ? (
+          <ul className="flex flex-wrap gap-1.5">
+            {branches.map((branch) => (
+              <li key={branch} className="break-all rounded-lg bg-[var(--deshazo-surface)] px-2.5 py-1 font-semibold">
+                {branch}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[rgba(21,24,33,0.72)]">{status}</p>
+        )}
+      </div>
+    </section>
+  )
+}
+
+export default function ProfileMenu({
+  user,
+  onSignOut,
+  onProfileUpdated,
+  tone = 'blue',
+  showAssignedBranches = false,
+}: ProfileMenuProps) {
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [profile, setProfile] = useState<UserProfile>(() => getDefaultUserProfile(user))
@@ -26,6 +63,10 @@ export default function ProfileMenu({ user, onSignOut, onProfileUpdated, tone = 
     phone: profile.phone,
   }))
   const [profileLoading, setProfileLoading] = useState(false)
+  const [branchLookup, setBranchLookup] = useState<{ userId: string; branches: string[] | null } | null>(null)
+  const currentBranchLookup = branchLookup?.userId === user.id ? branchLookup : null
+  const branches = currentBranchLookup?.branches ?? null
+  const branchLoadFailed = currentBranchLookup !== null && branches === null
   const [profileSaving, setProfileSaving] = useState(false)
   const [profileMessage, setProfileMessage] = useState('')
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -66,6 +107,23 @@ export default function ProfileMenu({ user, onSignOut, onProfileUpdated, tone = 
       active = false
     }
   }, [user])
+
+  useEffect(() => {
+    if (!open || !showAssignedBranches) return
+
+    let active = true
+    getCurrentUserBranches(user.id)
+      .then((assignedBranches) => {
+        if (active) setBranchLookup({ userId: user.id, branches: assignedBranches })
+      })
+      .catch(() => {
+        if (active) setBranchLookup({ userId: user.id, branches: null })
+      })
+
+    return () => {
+      active = false
+    }
+  }, [open, showAssignedBranches, user.id])
 
   useEffect(() => {
     onProfileUpdatedRef.current = onProfileUpdated
@@ -172,6 +230,9 @@ export default function ProfileMenu({ user, onSignOut, onProfileUpdated, tone = 
           </div>
 
           <div className="space-y-3 px-4 py-4 text-sm">
+            {showAssignedBranches ? (
+              <AssignedBranches branches={branches} loadFailed={branchLoadFailed} />
+            ) : null}
             {editing ? (
               <div className="space-y-3">
                 {[
