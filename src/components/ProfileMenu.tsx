@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { getLocalDemoBranch, normalizeQuoteBranchCode } from '../lib/quoteBranches'
+import { ProfileBranchPicker } from './ProfileBranchPicker'
 import { getCurrentUserBranches } from '../lib/userTags'
 import {
   getCurrentUserProfile,
@@ -66,14 +66,10 @@ export default function ProfileMenu({
     phone: profile.phone,
   }))
   const [profileLoading, setProfileLoading] = useState(false)
-  const [draftBranches, setDraftBranches] = useState<string | null>(null)
+  const [draftBranches, setDraftBranches] = useState<string[] | null>(null)
   const [branchLookup, setBranchLookup] = useState<{ userId: string; branches: string[] | null } | null>(null)
   const currentBranchLookup = branchLookup?.userId === user.id ? branchLookup : null
   const branches = currentBranchLookup?.branches ?? null
-  const demoBranch = getLocalDemoBranch(user.email)
-  const displayBranches = demoBranch && !branches?.some((branch) => normalizeQuoteBranchCode(branch) === demoBranch)
-    ? [...(branches ?? []), demoBranch]
-    : branches
   const branchLoadFailed = currentBranchLookup !== null && branches === null
   const [profileSaving, setProfileSaving] = useState(false)
   const [profileMessage, setProfileMessage] = useState('')
@@ -183,7 +179,7 @@ export default function ProfileMenu({
 
     try {
       const nextBranches = showAssignedBranches && branches !== null && draftBranches !== null
-        ? [...new Set(draftBranches.split(',').map((branch) => branch.trim()).filter(Boolean))]
+        ? draftBranches
         : undefined
       const changedBranches = nextBranches && JSON.stringify(nextBranches) !== JSON.stringify(branches)
         ? nextBranches
@@ -250,7 +246,7 @@ export default function ProfileMenu({
 
           <div className="space-y-3 px-4 py-4 text-sm">
             {showAssignedBranches && (!editing || branches === null) ? (
-              <AssignedBranches branches={displayBranches} loadFailed={branchLoadFailed} />
+              <AssignedBranches branches={branches} loadFailed={branchLoadFailed} />
             ) : null}
             {editing ? (
               <div className="space-y-3">
@@ -273,21 +269,11 @@ export default function ProfileMenu({
                   </label>
                 ))}
                 {showAssignedBranches && branches !== null ? (
-                  <label className="block">
-                    <span className="text-[11px] font-black uppercase tracking-[0.08em] text-[rgba(21,24,33,0.45)]">
-                      Assigned branches
-                    </span>
-                    <input
-                      value={draftBranches ?? branches.join(', ')}
-                      onChange={(event) => setDraftBranches(event.currentTarget.value)}
-                      aria-describedby="assigned-branches-help"
-                      disabled={profileSaving}
-                      className="mt-1 h-10 w-full rounded-xl border border-[var(--deshazo-border)] bg-white px-3 text-sm font-bold text-[var(--deshazo-text)] outline-none transition focus:border-[var(--deshazo-blue)] focus:ring-4 focus:ring-[rgba(47,86,166,0.12)]"
-                    />
-                    <span id="assigned-branches-help" className="mt-1 block text-xs text-[rgba(21,24,33,0.72)]">
-                      Separate branch codes with commas. Example: 028, 032.
-                    </span>
-                  </label>
+                  <ProfileBranchPicker
+                    value={draftBranches ?? branches}
+                    onChange={setDraftBranches}
+                    disabled={profileSaving}
+                  />
                 ) : null}
                 <div className="flex gap-2">
                   <button

@@ -1,14 +1,3 @@
-export function getLocalDemoBranch(email: string | undefined) {
-  if (
-    import.meta.env.DEV &&
-    ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
-    email?.trim().toLowerCase() === 'rashmi@blockstampsf.com'
-  ) {
-    return '028'
-  }
-  return null
-}
-
 export function normalizeQuoteBranchCode(code: string) {
   return /^\d{1,3}$/.test(code) ? code.padStart(3, '0') : code
 }

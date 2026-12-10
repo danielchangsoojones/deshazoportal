@@ -26,7 +26,7 @@ import {
   type JobsQuotingRun,
 } from '../lib/jobsQuoting'
 import { getInspectionImportNotice } from '../lib/inspectionImportNotice'
-import { getLocalDemoBranch, normalizeQuoteBranchCode } from '../lib/quoteBranches'
+import { normalizeQuoteBranchCode } from '../lib/quoteBranches'
 import { getCurrentUserBranches, getCurrentUserTag, getUserDisplayNames } from '../lib/userTags'
 
 const activeStatuses = new Set(['uploading', 'pending', 'processing', 'needs_review'])
@@ -632,8 +632,7 @@ export default function JobsQuotingList() {
     [getItemUploaderId, userDisplayNames],
   )
   const assignedBranchCodes = branchMembership?.userId === user?.id ? branchMembership?.codes : undefined
-  const demoBranch = getLocalDemoBranch(user?.email)
-  const branchCodes = [...new Set([...(assignedBranchCodes ?? []), ...(demoBranch ? [demoBranch] : [])])]
+  const branchCodes = [...new Set(assignedBranchCodes ?? [])]
   const activeBranch = quoteJobListScope.startsWith('branch:') ? quoteJobListScope.slice(7) : null
   const hasActiveBranchMembership = activeBranch !== null && Boolean(assignedBranchCodes?.includes(activeBranch))
   const branchItems = useMemo(() => {
@@ -1784,7 +1783,7 @@ export default function JobsQuotingList() {
             onAssignedBranchesUpdated={(branches) => {
               const codes = branches.map(normalizeQuoteBranchCode)
               setBranchMembership({ userId: user.id, codes })
-              if (activeBranch && !codes.includes(activeBranch) && activeBranch !== demoBranch) {
+              if (activeBranch && !codes.includes(activeBranch)) {
                 showQuoteJobScope('current')
               }
             }}
