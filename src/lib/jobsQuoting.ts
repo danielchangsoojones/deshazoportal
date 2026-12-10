@@ -1,3 +1,4 @@
+import { getServiceLocationBranchCode } from './quoteBranches'
 import { normalizeQuoteJobNumber, resolveQuoteJobNumber } from './quoteJobNumber'
 import { supabase } from './supabase'
 
@@ -788,6 +789,26 @@ async function fetchDeshazoExternalApi(
   }
 
   throw lastError instanceof Error ? lastError : new Error('External API request failed.')
+}
+
+export async function getQuoteBranchesByWorkOrderId(workOrderIds: number[]) {
+  const client = requireSupabase()
+  const branches = new Map<number, string>()
+
+  for (const ids of chunkValues(workOrderIds, runIdFilterChunkSize)) {
+    const { data, error } = await client
+      .from('deshazo_external_work_orders')
+      .select('work_order_id, service_location_name')
+      .in('work_order_id', ids)
+    if (error) throw new Error(error.message)
+
+    for (const row of data ?? []) {
+      const branch = getServiceLocationBranchCode(row.service_location_name)
+      if (branch) branches.set(Number(row.work_order_id), branch)
+    }
+  }
+
+  return branches
 }
 
 export async function getJobsQuotingRuns(): Promise<JobsQuotingRun[]> {

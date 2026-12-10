@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
+import { getLocalDemoBranch, normalizeQuoteBranchCode } from '../lib/quoteBranches'
 import { getCurrentUserBranches } from '../lib/userTags'
 import {
   getCurrentUserProfile,
@@ -66,6 +67,10 @@ export default function ProfileMenu({
   const [branchLookup, setBranchLookup] = useState<{ userId: string; branches: string[] | null } | null>(null)
   const currentBranchLookup = branchLookup?.userId === user.id ? branchLookup : null
   const branches = currentBranchLookup?.branches ?? null
+  const demoBranch = getLocalDemoBranch(user.email)
+  const displayBranches = demoBranch && !branches?.some((branch) => normalizeQuoteBranchCode(branch) === demoBranch)
+    ? [...(branches ?? []), demoBranch]
+    : branches
   const branchLoadFailed = currentBranchLookup !== null && branches === null
   const [profileSaving, setProfileSaving] = useState(false)
   const [profileMessage, setProfileMessage] = useState('')
@@ -231,7 +236,7 @@ export default function ProfileMenu({
 
           <div className="space-y-3 px-4 py-4 text-sm">
             {showAssignedBranches ? (
-              <AssignedBranches branches={branches} loadFailed={branchLoadFailed} />
+              <AssignedBranches branches={displayBranches} loadFailed={branchLoadFailed} />
             ) : null}
             {editing ? (
               <div className="space-y-3">

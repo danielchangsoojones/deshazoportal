@@ -13,6 +13,7 @@ import {
   getJobsQuotingItemsForJobNumbers,
   getJobsQuotingItemsForRuns,
   getJobsQuotingRuns,
+  getQuoteBranchesByWorkOrderId,
   QuoteImportResponseUnavailable,
   saveJobsQuotingItemResult,
   syncExternalWorkOrdersForQuoting,
@@ -25,16 +26,15 @@ import {
   type JobsQuotingRun,
 } from '../lib/jobsQuoting'
 import { getInspectionImportNotice } from '../lib/inspectionImportNotice'
-import { getCurrentUserTag, getUserDisplayNames } from '../lib/userTags'
+import { getLocalDemoBranch, normalizeQuoteBranchCode } from '../lib/quoteBranches'
+import { getCurrentUserBranches, getCurrentUserTag, getUserDisplayNames } from '../lib/userTags'
 
 const activeStatuses = new Set(['uploading', 'pending', 'processing', 'needs_review'])
-const inspectionRunsCollapsedStorageKey = 'deshazo-jobs-quoting-inspection-runs-collapsed'
 const currentQuoteJobsStorageKey = 'deshazo-jobs-quoting-current-jobs'
 const quoteImportRecoveryDelaysMs = [0, 2000, 3000, 5000, 7500, 10000, 15000, 15000]
 const extractOnlyUploadMaxFilesPerRequest = 25
 const extractOnlyUploadMaxBytesPerRequest = 60 * 1024 * 1024
 const runGroupWindowMs = 10 * 60 * 1000
-const allJobsSectionId = 'all-jobs'
 const reportsPerPage = 50
 const syncCustomerBatchSize = 10
 const syncMaxCustomerBatches = 60
@@ -75,7 +75,7 @@ type JobsQuotingJobGroup = {
   modifiedAt: string
 }
 
-type QuoteJobListScope = 'current' | 'all'
+type QuoteJobListScope = 'current' | 'yours' | `branch:${string}`
 
 type CurrentQuoteJobsState = {
   jobNumbers: string[]
@@ -514,15 +514,6 @@ function sortItemsByNewest(items: JobsQuotingItem[]) {
   return [...items].sort((firstItem, secondItem) => new Date(secondItem.updatedAt).getTime() - new Date(firstItem.updatedAt).getTime())
 }
 
-function sortItemsByPriority(items: JobsQuotingItem[]) {
-  return [...items].sort((firstItem, secondItem) => {
-    if (secondItem.priorityCount !== firstItem.priorityCount) return secondItem.priorityCount - firstItem.priorityCount
-    if (secondItem.repairCount !== firstItem.repairCount) return secondItem.repairCount - firstItem.repairCount
-    if (secondItem.safetyCount !== firstItem.safetyCount) return secondItem.safetyCount - firstItem.safetyCount
-    return new Date(secondItem.updatedAt).getTime() - new Date(firstItem.updatedAt).getTime()
-  })
-}
-
 function sortItemsByDNumber(items: JobsQuotingItem[]) {
   return [...items].sort((firstItem, secondItem) => {
     const firstDNumber = getItemDNumber(firstItem)
@@ -587,8 +578,11 @@ export default function JobsQuotingList() {
   const [userDisplayNames, setUserDisplayNames] = useState<Record<string, string>>({})
   const [currentUserTag, setCurrentUserTag] = useState('')
   const [itemsLoading, setItemsLoading] = useState(false)
-  const [selectedJobSectionId, setSelectedJobSectionId] = useState<string>(allJobsSectionId)
   const [quoteJobListScope, setQuoteJobListScope] = useState<QuoteJobListScope>('current')
+  const [branchMembership, setBranchMembership] = useState<{ userId: string; codes: string[] | null } | null>(null)
+  const [workOrderBranches, setWorkOrderBranches] = useState<Map<number, string> | null>(null)
+  const [branchLookupError, setBranchLookupError] = useState(false)
+  const [creatorFilter, setCreatorFilter] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [uploadMenuOpen, setUploadMenuOpen] = useState(false)
@@ -618,9 +612,6 @@ export default function JobsQuotingList() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<ReactNode>('')
-  const [inspectionRunsCollapsed, setInspectionRunsCollapsed] = useState(
-    () => window.localStorage.getItem(inspectionRunsCollapsedStorageKey) !== 'false',
-  )
   const extractPdfInputRef = useRef<HTMLInputElement>(null)
   const splitFolderInputRef = useRef<HTMLInputElement>(null)
   const giantPdfInputRef = useRef<HTMLInputElement>(null)
@@ -629,18 +620,38 @@ export default function JobsQuotingList() {
   const navigate = useNavigate()
 
   const runsById = useMemo(() => new Map(runs.map((run) => [run.id, run])), [runs])
-  const jobSectionGroups = useMemo(
-    () => buildJobGroups(items).sort((firstGroup, secondGroup) => new Date(secondGroup.modifiedAt).getTime() - new Date(firstGroup.modifiedAt).getTime()),
-    [items],
+  const getItemUploaderId = useCallback(
+    (item: JobsQuotingItem) => item.uploadedByUserId || runsById.get(item.runId)?.userId || null,
+    [runsById],
   )
-  const selectedJobSection = jobSectionGroups.find((group) => group.id === selectedJobSectionId)
   const getItemUploaderName = useCallback(
     (item: JobsQuotingItem) => {
-      const uploaderUserId = item.uploadedByUserId || runsById.get(item.runId)?.userId
+      const uploaderUserId = getItemUploaderId(item)
       return uploaderUserId ? userDisplayNames[uploaderUserId] || '' : 'Shared'
     },
-    [runsById, userDisplayNames],
+    [getItemUploaderId, userDisplayNames],
   )
+  const assignedBranchCodes = branchMembership?.userId === user?.id ? branchMembership?.codes : undefined
+  const demoBranch = getLocalDemoBranch(user?.email)
+  const branchCodes = [...new Set([...(assignedBranchCodes ?? []), ...(demoBranch ? [demoBranch] : [])])]
+  const activeBranch = quoteJobListScope.startsWith('branch:') ? quoteJobListScope.slice(7) : null
+  const hasActiveBranchMembership = activeBranch !== null && Boolean(assignedBranchCodes?.includes(activeBranch))
+  const branchItems = useMemo(() => {
+    if (!hasActiveBranchMembership || !workOrderBranches) return []
+    return items.filter((item) => {
+      const workOrderId = item.deshazoExternalInspectionReportWorkOrderId
+      return workOrderId !== null && workOrderBranches.get(workOrderId) === activeBranch
+    })
+  }, [activeBranch, hasActiveBranchMembership, items, workOrderBranches])
+  const branchCreatorIds = [...new Set(branchItems.map(getItemUploaderId).filter((id): id is string => id !== null))]
+  const workOrderIds = useMemo(() => [...new Set(items.flatMap((item) => (
+    item.deshazoExternalInspectionReportWorkOrderId === null ? [] : [item.deshazoExternalInspectionReportWorkOrderId]
+  )))], [items])
+  const scopeTabs: { id: QuoteJobListScope; label: string }[] = [
+    { id: 'current', label: 'Current' },
+    { id: 'yours', label: 'Yours' },
+    ...branchCodes.map((code) => ({ id: `branch:${code}` as const, label: `Branch ${code}` })),
+  ]
   const currentQuoteJobNumberKeys = useMemo(
     () => new Set(currentQuoteJobNumbers.flatMap(getJobNumberMatchKeys)),
     [currentQuoteJobNumbers],
@@ -656,12 +667,14 @@ export default function JobsQuotingList() {
     })
   }, [currentQuoteItemIdSet, currentQuoteJobNumberKeys, items])
   const visibleItems = useMemo(() => {
-    if (selectedJobSectionId === allJobsSectionId || !selectedJobSection) {
-      return sortItemsByNewest(quoteJobListScope === 'current' ? currentQuoteItems : items)
-    }
+    const scopedItems = quoteJobListScope === 'current'
+      ? currentQuoteItems
+      : quoteJobListScope === 'yours'
+        ? items.filter((item) => getItemUploaderId(item) === user?.id)
+        : branchItems.filter((item) => !creatorFilter || getItemUploaderId(item) === creatorFilter)
 
-    return sortItemsByPriority(selectedJobSection.items)
-  }, [currentQuoteItems, items, quoteJobListScope, selectedJobSection, selectedJobSectionId])
+    return sortItemsByNewest(scopedItems)
+  }, [branchItems, creatorFilter, currentQuoteItems, getItemUploaderId, items, quoteJobListScope, user?.id])
   const filteredItems = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase()
     if (!normalizedQuery) return visibleItems
@@ -685,23 +698,12 @@ export default function JobsQuotingList() {
       return null
     }
 
-    if (selectedJobSectionId === allJobsSectionId) {
-      return [...jobGroups].sort((firstGroup, secondGroup) => {
-        const pinnedComparison = comparePinnedGroups(firstGroup, secondGroup)
-        if (pinnedComparison !== null) return pinnedComparison
-        return new Date(secondGroup.modifiedAt).getTime() - new Date(firstGroup.modifiedAt).getTime()
-      })
-    }
-
     return [...jobGroups].sort((firstGroup, secondGroup) => {
       const pinnedComparison = comparePinnedGroups(firstGroup, secondGroup)
       if (pinnedComparison !== null) return pinnedComparison
-      if (secondGroup.priorityCount !== firstGroup.priorityCount) return secondGroup.priorityCount - firstGroup.priorityCount
-      if (secondGroup.repairCount !== firstGroup.repairCount) return secondGroup.repairCount - firstGroup.repairCount
-      if (secondGroup.safetyCount !== firstGroup.safetyCount) return secondGroup.safetyCount - firstGroup.safetyCount
       return new Date(secondGroup.modifiedAt).getTime() - new Date(firstGroup.modifiedAt).getTime()
     })
-  }, [jobGroups, pinnedImportedJobNumbers, selectedJobSectionId])
+  }, [jobGroups, pinnedImportedJobNumbers])
   const pageCount = Math.max(1, Math.ceil(sortedJobGroups.length / reportsPerPage))
   const safeCurrentPage = Math.min(currentPage, pageCount)
   const pageStartIndex = (safeCurrentPage - 1) * reportsPerPage
@@ -722,14 +724,13 @@ export default function JobsQuotingList() {
   const canUseDeveloperQuoteTools = quoteDeveloperEmails.has(currentUserEmail)
 
   const showQuoteJobScope = (scope: QuoteJobListScope) => {
+    setCreatorFilter('')
     setQuoteJobListScope(scope)
-    setSelectedJobSectionId(allJobsSectionId)
   }
 
   const updateQuoteSearchQuery = (nextSearchQuery: string) => {
     setSearchQuery(nextSearchQuery)
     if (nextSearchQuery.trim()) {
-      showQuoteJobScope('all')
       setCurrentPage(1)
     }
   }
@@ -760,7 +761,7 @@ export default function JobsQuotingList() {
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [quoteJobListScope, searchQuery, selectedJobSectionId])
+  }, [creatorFilter, quoteJobListScope, searchQuery])
 
   useEffect(() => {
     if (searchQuery.trim()) {
@@ -816,7 +817,7 @@ export default function JobsQuotingList() {
     navigate('/quotelogin')
   }
 
-  const loadQuotingData = useCallback(async (sectionId?: string, keepMessage = false) => {
+  const loadQuotingData = useCallback(async (keepMessage = false) => {
     setLoading(true)
     setItemsLoading(true)
     if (!keepMessage) setMessage('')
@@ -827,14 +828,7 @@ export default function JobsQuotingList() {
       const nextRunIds = nextRunGroups.flatMap((group) => group.runIds)
       const nextItems = nextRunIds.length > 0 ? await getJobsQuotingItemsForRuns(nextRunIds) : []
       const nextItemResults = nextItems.length > 0 ? await getJobsQuotingItemResults(nextItems.map((item) => item.id)) : []
-      const nextJobSections = buildJobGroups(nextItems)
-      const nextSelectedSectionId =
-        sectionId && (sectionId === allJobsSectionId || nextJobSections.some((group) => group.id === sectionId))
-          ? sectionId
-          : allJobsSectionId
-
       setRuns(nextRuns)
-      setSelectedJobSectionId(nextSelectedSectionId)
       setItems(nextItems)
       setItemResults(Object.fromEntries(nextItemResults.map((result) => [result.jobQuoteItemId, result])))
     } catch (error) {
@@ -870,6 +864,35 @@ export default function JobsQuotingList() {
       cancelled = true
     }
   }, [user])
+
+  const userId = user?.id
+  useEffect(() => {
+    if (!userId) return
+    let active = true
+    getCurrentUserBranches(userId)
+      .then((codes) => {
+        if (active) setBranchMembership({ userId, codes: codes.map(normalizeQuoteBranchCode) })
+      })
+      .catch(() => {
+        if (active) setBranchMembership({ userId, codes: null })
+      })
+    return () => { active = false }
+  }, [userId])
+
+  useEffect(() => {
+    if (!hasActiveBranchMembership) return
+    let active = true
+    setWorkOrderBranches(null)
+    setBranchLookupError(false)
+    getQuoteBranchesByWorkOrderId(workOrderIds)
+      .then((branches) => {
+        if (active) setWorkOrderBranches(branches)
+      })
+      .catch(() => {
+        if (active) setBranchLookupError(true)
+      })
+    return () => { active = false }
+  }, [hasActiveBranchMembership, workOrderIds])
 
   useEffect(() => {
     const userIds = [
@@ -1172,7 +1195,7 @@ export default function JobsQuotingList() {
         setCurrentQuoteJobsFromItems(existingItems)
         setSearchQuery('')
         setCurrentPage(1)
-        await loadQuotingData(allJobsSectionId)
+        await loadQuotingData()
         setMessage('If you need a fresh copy of the job reports, please delete the existing copy and import again.')
         return
       }
@@ -1207,7 +1230,7 @@ export default function JobsQuotingList() {
         setCurrentQuoteJobsFromItemIds(itemIds, fallback)
         setSearchQuery('')
         setCurrentPage(1)
-        await loadQuotingData(allJobsSectionId, true)
+        await loadQuotingData(true)
       }
 
       const finalImportMessage = (
@@ -1259,7 +1282,7 @@ export default function JobsQuotingList() {
       }
 
       if (recoveredItems.length === 0) {
-        setMessage('The import response was interrupted and no saved quote items were found yet. Check All Quote Jobs before importing again.')
+        setMessage('The import response was interrupted and no saved quote items were found yet. Check Yours before importing again.')
         return
       }
 
@@ -1268,7 +1291,7 @@ export default function JobsQuotingList() {
       setCurrentQuoteJobsFromItemIds(existingItems.map((item) => item.id), visibleJobNumbers)
       setSearchQuery('')
       setCurrentPage(1)
-      await loadQuotingData(allJobsSectionId, true)
+      await loadQuotingData(true)
       const missingJobs = jobsWithoutQuotes(jobsToImport, recoveredItems)
       setMessage(missingJobs.length
         ? `Found saved quote items for ${visibleJobNumbers.join(', ')}. No saved items were found yet for ${missingJobs.join(', ')}.`
@@ -1326,7 +1349,7 @@ export default function JobsQuotingList() {
         }
       }
 
-      await loadQuotingData(allJobsSectionId)
+      await loadQuotingData()
       const failureCount = failures.length
       const warning = failureCount > 0 ? ` ${failureCount} sync ${pluralize(failureCount, 'issue')} found.` : ''
       const status = partialSync ? 'Sync paused before timeout' : 'Sync complete'
@@ -1519,14 +1542,6 @@ export default function JobsQuotingList() {
     } finally {
       setMarkResultSubmitting(false)
     }
-  }
-
-  const toggleInspectionRunsCollapsed = () => {
-    setInspectionRunsCollapsed((currentCollapsed) => {
-      const nextCollapsed = !currentCollapsed
-      window.localStorage.setItem(inspectionRunsCollapsedStorageKey, String(nextCollapsed))
-      return nextCollapsed
-    })
   }
 
   if (authLoading) {
@@ -2039,108 +2054,6 @@ export default function JobsQuotingList() {
       ) : null}
 
       <main className="flex h-[calc(100vh-56px)] overflow-hidden bg-[#f4f7fb]">
-        <aside
-          className={`relative hidden shrink-0 flex-col border-r border-[#d3dbea] bg-[#f8fbff] shadow-sm transition-[width] duration-200 lg:flex ${
-            inspectionRunsCollapsed ? 'w-[42px]' : 'w-[300px]'
-          }`}
-        >
-          {inspectionRunsCollapsed ? (
-            <button
-              type="button"
-              onClick={toggleInspectionRunsCollapsed}
-              className="flex h-full w-full items-center justify-center bg-white text-[var(--deshazo-blue)] transition hover:bg-[#eef4ff]"
-              aria-label="Open job sections"
-              title="Open job sections"
-            >
-              <span className="[writing-mode:vertical-rl] rotate-180 text-[12px] font-black uppercase tracking-[0.12em]">
-                Job Sections
-              </span>
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={toggleInspectionRunsCollapsed}
-                className="absolute right-[-15px] top-5 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-[#c8d5ea] bg-white text-[17px] font-black text-[var(--deshazo-blue)] shadow-sm transition hover:bg-[#eef4ff]"
-                aria-label="Hide job sections"
-                title="Hide job sections"
-              >
-                ‹
-              </button>
-              <div className="border-b border-[#d3dbea] px-4 py-5">
-                <p className="text-[16px] font-black text-[var(--deshazo-text)]">Job Sections</p>
-                <p className="mt-1 text-[12px] font-semibold leading-tight text-[#747b8a]">
-                  Select all jobs or one job section.
-                </p>
-                <button
-                  type="button"
-                  disabled={busy || loading}
-                  onClick={() => loadQuotingData(selectedJobSectionId)}
-                  className="mt-4 flex w-full items-center justify-center rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  Reload Jobs
-                </button>
-              </div>
-
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedJobSectionId(allJobsSectionId)}
-                    className={`w-full rounded-md border px-3 py-3 text-left shadow-[0_8px_20px_-18px_rgba(31,36,48,0.45)] transition ${
-                      selectedJobSectionId === allJobsSectionId
-                        ? 'border-[#8aa3d8] bg-[#eef4ff]'
-                        : 'border-[#d3dbea] bg-white hover:border-[#8aa3d8] hover:bg-[#eef4ff]'
-                    }`}
-                  >
-                    <span className="block text-[13px] font-black leading-tight text-[var(--deshazo-blue)]">
-                      All Jobs
-                    </span>
-                    <span className="mt-2 flex items-center justify-between gap-2 text-[12px] font-bold text-[#747b8a]">
-                      <span>Recently changed first</span>
-                      <span className="rounded-sm bg-[#e6efff] px-2 py-1 text-[10px] font-black uppercase text-[var(--deshazo-blue)]">
-                        {jobSectionGroups.length}
-                      </span>
-                    </span>
-                  </button>
-
-                  {jobSectionGroups.map((jobSection) => (
-                    <button
-                      key={jobSection.id}
-                      type="button"
-                      onClick={() => setSelectedJobSectionId(jobSection.id)}
-                      className={`w-full rounded-md border px-3 py-3 text-left shadow-[0_8px_20px_-18px_rgba(31,36,48,0.45)] transition ${
-                        selectedJobSectionId === jobSection.id
-                          ? 'border-[#8aa3d8] bg-[#eef4ff]'
-                          : 'border-[#d3dbea] bg-white hover:border-[#8aa3d8] hover:bg-[#eef4ff]'
-                      }`}
-                    >
-                      <span className="block truncate text-[13px] font-black leading-tight text-[var(--deshazo-blue)]">
-                        {jobSection.jobNumber ? `Job ${jobSection.jobNumber}` : 'Job number not found'}
-                      </span>
-                      <span className="mt-2 flex items-center justify-between gap-2 text-[12px] font-bold text-[#747b8a]">
-                        <span>
-                          {jobSection.items.length} report{jobSection.items.length === 1 ? '' : 's'}
-                          {jobSection.dNumber ? ` • ${jobSection.dNumber}` : ''}
-                        </span>
-                        <span className="rounded-sm bg-[#e6efff] px-2 py-1 text-[10px] font-black uppercase text-[var(--deshazo-blue)]">
-                          {jobSection.repairCount + jobSection.safetyCount}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-
-                  {!loading && jobSectionGroups.length === 0 ? (
-                    <div className="rounded-md border border-dashed border-[#c7d1e2] bg-white px-3 py-8 text-center text-[12px] font-bold text-[#747b8a]">
-                      No quote jobs yet.
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            </>
-          )}
-        </aside>
-
         <section className="min-w-0 flex-1 overflow-auto px-5 py-5 sm:px-8">
           <div className="mb-4 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
             <div>
@@ -2179,75 +2092,67 @@ export default function JobsQuotingList() {
             </div>
           ) : null}
 
-          <div className="lg:hidden">
-            <section className="mb-4 rounded-md border border-[#d3dbea] bg-[#f8fbff] p-3 shadow-[0_16px_44px_-36px_rgba(15,23,42,0.45)]">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <h2 className="text-[15px] font-black text-[var(--deshazo-text)]">Job Sections</h2>
-                <button
-                  type="button"
-                  disabled={busy || loading}
-                  onClick={() => loadQuotingData(selectedJobSectionId)}
-                  className="rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:opacity-60"
-                >
-                  Reload
-                </button>
-              </div>
-              <select
-                value={selectedJobSectionId}
-                onChange={(event) => setSelectedJobSectionId(event.currentTarget.value)}
-                className="w-full rounded-md border border-[#c7d1e2] bg-white px-3 py-2 text-[13px] font-bold text-[var(--deshazo-text)] outline-none focus:border-[var(--deshazo-blue)]"
-              >
-                <option value={allJobsSectionId}>All Jobs - Recently changed first</option>
-                {jobSectionGroups.map((jobSection) => (
-                  <option key={jobSection.id} value={jobSection.id}>
-                    {jobSection.jobNumber ? `Job ${jobSection.jobNumber}` : 'Job number not found'} - {jobSection.items.length} report{jobSection.items.length === 1 ? '' : 's'}
-                  </option>
-                ))}
-              </select>
-            </section>
-          </div>
-
           <section className="min-w-0 overflow-hidden rounded-md border border-[#d3dbea] bg-white shadow-[0_24px_70px_-40px_rgba(17,24,39,0.35)]">
               <div className="flex flex-col justify-between gap-3 border-b border-[#d3dbea] bg-[#f8fbff] px-5 py-4 lg:flex-row lg:items-center">
                 <div className="min-w-0">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                     <h2 className="text-[20px] font-black tracking-normal text-[var(--deshazo-text)]">
-                      {selectedJobSectionId === allJobsSectionId
-                        ? quoteJobListScope === 'current'
-                          ? 'Current Quote Jobs'
-                          : 'All Quote Jobs'
-                        : selectedJobSection?.jobNumber
-                          ? `Job ${selectedJobSection.jobNumber}`
-                          : 'Job number not found'}
+                      {quoteJobListScope === 'current'
+                        ? 'Current Quote Jobs'
+                        : quoteJobListScope === 'yours' ? 'Your Quote Jobs' : `Branch ${activeBranch} Quote Jobs`}
                     </h2>
-                    <div className="inline-grid w-fit grid-cols-2 overflow-hidden rounded-md border border-[#c7d1e2] bg-white p-0.5 shadow-[0_10px_28px_-24px_rgba(15,23,42,0.5)]">
-                      {(['current', 'all'] as const).map((scope) => (
+                    <div className="flex w-fit flex-wrap rounded-md border border-[#c7d1e2] bg-white p-0.5 shadow-[0_10px_28px_-24px_rgba(15,23,42,0.5)]">
+                      {scopeTabs.map(({ id: scope, label }) => (
                         <button
                           key={scope}
                           type="button"
                           onClick={() => showQuoteJobScope(scope)}
                           className={`min-w-[82px] rounded-[4px] px-3 py-1.5 text-[12px] font-black capitalize transition ${
-                            quoteJobListScope === scope && selectedJobSectionId === allJobsSectionId
+                            quoteJobListScope === scope
                               ? 'bg-[var(--deshazo-blue)] text-white shadow-sm'
                               : 'text-[var(--deshazo-blue)] hover:bg-[#e8eefb]'
                           }`}
-                          aria-pressed={quoteJobListScope === scope && selectedJobSectionId === allJobsSectionId}
+                          aria-pressed={quoteJobListScope === scope}
                         >
-                          {scope}
+                          {label}
                         </button>
                       ))}
                     </div>
                   </div>
+                  {assignedBranchCodes === null ? (
+                    <p className="mt-1 text-sm text-[#747b8a]" role="status">Unable to load assigned branches.</p>
+                  ) : null}
+                  {activeBranch && branchCreatorIds.length > 0 ? (
+                    <label className="mt-2 flex items-center gap-2 text-sm font-semibold">
+                      Quote creator
+                      <select
+                        value={creatorFilter}
+                        onChange={(event) => setCreatorFilter(event.currentTarget.value)}
+                        className="rounded-md border border-[#c7d1e2] bg-white px-2 py-1"
+                      >
+                        <option value="">All creators</option>
+                        {branchCreatorIds.map((id) => (
+                          <option key={id} value={id}>{userDisplayNames[id] || (id === user?.id ? 'You' : id)}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
                   <p className="mt-1 text-[13px] font-semibold text-[#747b8a]">
-                    {selectedJobSectionId === allJobsSectionId
-                      ? quoteJobListScope === 'current'
-                        ? 'Only the job or upload you most recently imported in this session.'
-                        : 'All quote jobs, sorted by newest changed first.'
-                      : 'Showing quote reports from the selected job section.'}
+                    {quoteJobListScope === 'current'
+                      ? 'Only the job or upload you most recently imported in this session.'
+                      : quoteJobListScope === 'yours' ? 'Quotes you created, most recently changed first.' : 'Quotes linked to this branch.'}
                   </p>
                 </div>
 
                 <div className="flex flex-col gap-2 sm:min-w-[360px]">
+                  <button
+                    type="button"
+                    disabled={busy || loading}
+                    onClick={() => loadQuotingData()}
+                    className="self-start rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60 lg:self-end"
+                  >
+                    Reload Jobs
+                  </button>
                   <label className="sr-only" htmlFor="quote-report-search">
                     Search quote reports
                   </label>
@@ -2476,21 +2381,25 @@ export default function JobsQuotingList() {
                   </tbody>
                 </table>
 
-                {!jobsListLoading && sortedJobGroups.length === 0 ? (
+                {activeBranch && hasActiveBranchMembership && !workOrderBranches && !branchLookupError ? (
+                  <p className="px-5 py-6 text-sm font-semibold" role="status">Loading branch quotes…</p>
+                ) : null}
+                {!jobsListLoading && sortedJobGroups.length === 0 &&
+                  (!activeBranch || !hasActiveBranchMembership || workOrderBranches || branchLookupError) ? (
                   <div className="px-5 py-16 text-center">
                     <p className="text-base font-black text-[var(--deshazo-text)]">
                       {searchQuery.trim()
                         ? 'No matching quote reports.'
-                        : selectedJobSectionId === allJobsSectionId && quoteJobListScope === 'current'
+                        : quoteJobListScope === 'current'
                           ? 'No current job selected yet.'
-                          : 'No repair jobs yet.'}
+                          : activeBranch && branchLookupError ? 'Unable to load branch quotes.' : 'No quotes in this view yet.'}
                     </p>
                     <p className="mt-2 text-sm font-semibold text-[#747b8a]">
                       {searchQuery.trim()
                         ? 'Try searching another D-number or job number.'
-                        : selectedJobSectionId === allJobsSectionId && quoteJobListScope === 'current'
-                          ? 'Import a job to show it here, or switch to All to browse every quote job.'
-                        : 'Upload a report, then check Extend once splitting and extraction are complete.'}
+                        : quoteJobListScope === 'current'
+                          ? 'Import a job to show it here, or switch to Yours to see your quote history.'
+                        : activeBranch ? 'Only quotes linked to a matching service location appear in branch views.' : 'Quotes you create will appear here.'}
                     </p>
                   </div>
                 ) : null}
