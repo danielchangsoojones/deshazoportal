@@ -14,6 +14,7 @@ import {
 type ProfileMenuProps = {
   user: User
   onSignOut: () => void | Promise<void>
+  onAssignedBranchesUpdated?: (branches: string[]) => void
   onProfileUpdated?: (profile: UserProfile) => void
   tone?: 'blue' | 'light'
   showAssignedBranches?: boolean
@@ -52,6 +53,7 @@ export default function ProfileMenu({
   user,
   onSignOut,
   onProfileUpdated,
+  onAssignedBranchesUpdated,
   tone = 'blue',
   showAssignedBranches = false,
 }: ProfileMenuProps) {
@@ -64,6 +66,7 @@ export default function ProfileMenu({
     phone: profile.phone,
   }))
   const [profileLoading, setProfileLoading] = useState(false)
+  const [draftBranches, setDraftBranches] = useState<string | null>(null)
   const [branchLookup, setBranchLookup] = useState<{ userId: string; branches: string[] | null } | null>(null)
   const currentBranchLookup = branchLookup?.userId === user.id ? branchLookup : null
   const branches = currentBranchLookup?.branches ?? null
@@ -170,6 +173,7 @@ export default function ProfileMenu({
       phone: profile.phone,
     })
     setProfileMessage('')
+    setDraftBranches(null)
     setEditing(true)
   }
 
@@ -178,7 +182,17 @@ export default function ProfileMenu({
     setProfileMessage('')
 
     try {
-      const savedProfile = await saveCurrentUserProfile(user, draftProfile)
+      const nextBranches = showAssignedBranches && branches !== null && draftBranches !== null
+        ? [...new Set(draftBranches.split(',').map((branch) => branch.trim()).filter(Boolean))]
+        : undefined
+      const changedBranches = nextBranches && JSON.stringify(nextBranches) !== JSON.stringify(branches)
+        ? nextBranches
+        : undefined
+      const savedProfile = await saveCurrentUserProfile(user, draftProfile, changedBranches)
+      if (changedBranches) {
+        setBranchLookup({ userId: user.id, branches: changedBranches })
+        onAssignedBranchesUpdated?.(changedBranches)
+      }
       setProfile(savedProfile)
       setDraftProfile({
         name: savedProfile.name,
@@ -235,7 +249,7 @@ export default function ProfileMenu({
           </div>
 
           <div className="space-y-3 px-4 py-4 text-sm">
-            {showAssignedBranches ? (
+            {showAssignedBranches && (!editing || branches === null) ? (
               <AssignedBranches branches={displayBranches} loadFailed={branchLoadFailed} />
             ) : null}
             {editing ? (
@@ -258,6 +272,23 @@ export default function ProfileMenu({
                     />
                   </label>
                 ))}
+                {showAssignedBranches && branches !== null ? (
+                  <label className="block">
+                    <span className="text-[11px] font-black uppercase tracking-[0.08em] text-[rgba(21,24,33,0.45)]">
+                      Assigned branches
+                    </span>
+                    <input
+                      value={draftBranches ?? branches.join(', ')}
+                      onChange={(event) => setDraftBranches(event.currentTarget.value)}
+                      aria-describedby="assigned-branches-help"
+                      disabled={profileSaving}
+                      className="mt-1 h-10 w-full rounded-xl border border-[var(--deshazo-border)] bg-white px-3 text-sm font-bold text-[var(--deshazo-text)] outline-none transition focus:border-[var(--deshazo-blue)] focus:ring-4 focus:ring-[rgba(47,86,166,0.12)]"
+                    />
+                    <span id="assigned-branches-help" className="mt-1 block text-xs text-[rgba(21,24,33,0.72)]">
+                      Separate branch codes with commas. Example: 028, 032.
+                    </span>
+                  </label>
+                ) : null}
                 <div className="flex gap-2">
                   <button
                     type="button"

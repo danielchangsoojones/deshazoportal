@@ -1776,7 +1776,19 @@ export default function JobsQuotingList() {
               </div>
             ) : null}
           </div>
-          <ProfileMenu user={user} onSignOut={handleSignOut} tone="light" showAssignedBranches />
+          <ProfileMenu
+            user={user}
+            onSignOut={handleSignOut}
+            tone="light"
+            showAssignedBranches
+            onAssignedBranchesUpdated={(branches) => {
+              const codes = branches.map(normalizeQuoteBranchCode)
+              setBranchMembership({ userId: user.id, codes })
+              if (activeBranch && !codes.includes(activeBranch) && activeBranch !== demoBranch) {
+                showQuoteJobScope('current')
+              }
+            }}
+          />
         </div>
       </header>
 
