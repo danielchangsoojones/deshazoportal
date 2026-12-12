@@ -4,14 +4,9 @@ import { supabase } from './supabase'
 
 const defaultInspectionSplitBackendUrl =
   'https://blockstamp-production-2b9f8bfc27a8.herokuapp.com/extend/deshazo-inspection-split'
-const defaultInspectionExtractOnlyBackendUrl =
-  'https://blockstamp-production-2b9f8bfc27a8.herokuapp.com/extend/deshazo-inspection-extractonly'
 const inspectionSplitBackendUrl =
   (import.meta.env.VITE_EXTEND_INSPECTION_SPLIT_UPLOAD_URL as string | undefined)?.trim() ||
   defaultInspectionSplitBackendUrl
-const inspectionExtractOnlyBackendUrl =
-  (import.meta.env.VITE_EXTEND_INSPECTION_EXTRACTONLY_UPLOAD_URL as string | undefined)?.trim() ||
-  defaultInspectionExtractOnlyBackendUrl
 const portalParseBaseUrl = (import.meta.env.VITE_PORTAL_PARSE_BASE_URL as string | undefined)?.trim() || ''
 const defaultDeshazoExternalApiBaseUrl = 'https://blockstamp-production-2b9f8bfc27a8.herokuapp.com'
 const deshazoExternalApiBaseUrl =
@@ -1010,16 +1005,15 @@ export async function getJobsQuotingItemPdfUrl(item: JobsQuotingItem): Promise<s
   return item.pdfUrl
 }
 
-async function sendToJobsQuotingBackend(url: string, body: FormData | Record<string, unknown>) {
+export async function syncJobsQuotingRun(runId: string): Promise<JobsQuotingRunDetails> {
   const accessToken = await getAccessToken()
-  const isFormData = body instanceof FormData
-  const response = await fetch(url, {
+  const response = await fetch(inspectionSplitBackendUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+      'Content-Type': 'application/json',
     },
-    body: isFormData ? body : JSON.stringify(body),
+    body: JSON.stringify({ action: 'sync', runId }),
   })
 
   const responseText = await response.text()
@@ -1044,45 +1038,7 @@ async function sendToJobsQuotingBackend(url: string, body: FormData | Record<str
     throw new Error(message)
   }
 
-  return data as JobsQuotingUploadResult
-}
-
-export async function uploadInspectionForQuoting(file: File, sourceFileName?: string): Promise<JobsQuotingUploadResult> {
-  if (file.type && file.type !== 'application/pdf') {
-    throw new Error(`${file.name} is not a PDF.`)
-  }
-
-  const formData = new FormData()
-  formData.append('action', 'upload')
-  formData.append('file', file)
-  if (sourceFileName) {
-    formData.append('sourceFileName', sourceFileName)
-  }
-
-  return sendToJobsQuotingBackend(inspectionSplitBackendUrl, formData)
-}
-
-export async function uploadExtractOnlyInspectionForQuoting(files: File[], sourceFileName?: string): Promise<JobsQuotingUploadResult> {
-  const pdfFiles = files.filter((file) => file.name.toLowerCase().endsWith('.pdf'))
-  if (pdfFiles.length === 0) {
-    throw new Error('Choose at least one PDF inspection report to upload.')
-  }
-
-  const invalidFile = pdfFiles.find((file) => file.type && file.type !== 'application/pdf')
-  if (invalidFile) {
-    throw new Error(`${invalidFile.name} is not a PDF.`)
-  }
-
-  const formData = new FormData()
-  formData.append('action', 'upload')
-  pdfFiles.forEach((file) => formData.append('files', file))
-  formData.append('sourceFileName', sourceFileName || (pdfFiles.length === 1 ? pdfFiles[0].name : `${pdfFiles.length} inspection reports`))
-
-  return sendToJobsQuotingBackend(inspectionExtractOnlyBackendUrl, formData)
-}
-
-export async function syncJobsQuotingRun(runId: string): Promise<JobsQuotingRunDetails> {
-  return sendToJobsQuotingBackend(inspectionSplitBackendUrl, { action: 'sync', runId })
+  return data as JobsQuotingRunDetails
 }
 
 export class QuoteImportResponseUnavailable extends Error {}

@@ -18,8 +18,6 @@ import {
   saveJobsQuotingItemResult,
   syncExternalWorkOrdersForQuoting,
   syncJobsQuotingRun,
-  uploadExtractOnlyInspectionForQuoting,
-  uploadInspectionForQuoting,
   type JobsQuotingItem,
   type JobsQuotingItemResult,
   type JobsQuotingItemResultStatus,
@@ -32,14 +30,10 @@ import { getCurrentUserBranches, getCurrentUserTag, getUserDisplayNames } from '
 const activeStatuses = new Set(['uploading', 'pending', 'processing', 'needs_review'])
 const currentQuoteJobsStorageKey = 'deshazo-jobs-quoting-current-jobs'
 const quoteImportRecoveryDelaysMs = [0, 2000, 3000, 5000, 7500, 10000, 15000, 15000]
-const extractOnlyUploadMaxFilesPerRequest = 25
-const extractOnlyUploadMaxBytesPerRequest = 60 * 1024 * 1024
 const runGroupWindowMs = 10 * 60 * 1000
 const reportsPerPage = 50
 const syncCustomerBatchSize = 10
 const syncMaxCustomerBatches = 60
-const uploadProcessingNote = 'This can take 5 to 15 minutes to load in the report. Please refresh the page.'
-const quoteDeveloperEmails = new Set(['aher604@gmail.com', 'danieljones@blockstampsf.com'])
 
 const inspectionQuoteTemplateSections = [
   { id: 'frequent-inspections', title: 'Frequent Inspections' },
@@ -180,16 +174,8 @@ function getFriendlyErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : 'Job quoting data could not be loaded.'
   const lowerMessage = message.toLowerCase()
 
-  if (lowerMessage === 'load failed' || lowerMessage.includes('failed to fetch')) {
-    return 'Upload request could not reach the backend. Try fewer PDFs at once; if it still happens, confirm the extract-only backend route is deployed and the Heroku env vars are set.'
-  }
-
-  if (lowerMessage.includes('rate_limit_exceeded') || lowerMessage.includes('status 429')) {
-    return 'Extend is rate limiting this upload. Wait a minute and try again, or upload fewer PDFs at once.'
-  }
-
   if (lowerMessage.includes('does not have an extend workflow run id')) {
-    return 'This upload did not start an Extend run, likely because Extend rejected the upload before returning a workflow id. Please upload it again.'
+    return 'This saved quote run has no Extend workflow ID and cannot be refreshed.'
   }
 
   if (
@@ -227,42 +213,6 @@ function getFriendlySyncErrorMessage(error: unknown) {
 
 function pluralize(count: number, singular: string, plural = `${singular}s`) {
   return count === 1 ? singular : plural
-}
-
-function chunkFilesForUpload(files: File[]) {
-  const batches: File[][] = []
-  let batch: File[] = []
-  let batchBytes = 0
-
-  files.forEach((file) => {
-    const shouldStartNextBatch =
-      batch.length >= extractOnlyUploadMaxFilesPerRequest ||
-      (batch.length > 0 && batchBytes + file.size > extractOnlyUploadMaxBytesPerRequest)
-
-    if (shouldStartNextBatch) {
-      batches.push(batch)
-      batch = []
-      batchBytes = 0
-    }
-
-    batch.push(file)
-    batchBytes += file.size
-  })
-
-  if (batch.length > 0) {
-    batches.push(batch)
-  }
-
-  return batches
-}
-
-function getFileListFolderName(files: File[]) {
-  const relativePath = files[0]?.webkitRelativePath || ''
-  return relativePath.includes('/') ? relativePath.split('/')[0] : ''
-}
-
-function renameRunsForDisplay(runs: JobsQuotingRun[], sourceFileName: string) {
-  return runs.map((run) => ({ ...run, sourceFileName }))
 }
 
 function getGroupStatus(runs: JobsQuotingRun[]) {
@@ -585,7 +535,7 @@ export default function JobsQuotingList() {
   const [creatorFilter, setCreatorFilter] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
-  const [uploadMenuOpen, setUploadMenuOpen] = useState(false)
+  const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [createDNumberModalOpen, setCreateDNumberModalOpen] = useState(false)
   const [inspectionQuoteModalOpen, setInspectionQuoteModalOpen] = useState(false)
   const [inspectionQuoteSelectedSectionIds, setInspectionQuoteSelectedSectionIds] = useState<string[]>(['periodic-inspections'])
@@ -612,10 +562,7 @@ export default function JobsQuotingList() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<ReactNode>('')
-  const extractPdfInputRef = useRef<HTMLInputElement>(null)
-  const splitFolderInputRef = useRef<HTMLInputElement>(null)
-  const giantPdfInputRef = useRef<HTMLInputElement>(null)
-  const uploadMenuRef = useRef<HTMLDivElement | null>(null)
+  const createMenuRef = useRef<HTMLDivElement | null>(null)
   const blankQuoteCreateInFlight = useRef(false)
   const navigate = useNavigate()
 
@@ -719,8 +666,6 @@ export default function JobsQuotingList() {
     : markResultJobLabel
   const markResultQuoteTotal = markResultTargetItems.reduce((total, item) => total + getQuoteTotalAmount(item), 0)
   const canSyncExternalWorkOrders = ['dev', 'developer'].includes(currentUserTag.trim().toLowerCase())
-  const currentUserEmail = (user?.email || '').trim().toLowerCase()
-  const canUseDeveloperQuoteTools = quoteDeveloperEmails.has(currentUserEmail)
 
   const showQuoteJobScope = (scope: QuoteJobListScope) => {
     setCreatorFilter('')
@@ -773,13 +718,13 @@ export default function JobsQuotingList() {
   }, [pageCount])
 
   useEffect(() => {
-    if (!uploadMenuOpen) return
+    if (!createMenuOpen) return
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (!uploadMenuRef.current?.contains(event.target as Node)) setUploadMenuOpen(false)
+      if (!createMenuRef.current?.contains(event.target as Node)) setCreateMenuOpen(false)
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setUploadMenuOpen(false)
+      if (event.key === 'Escape') setCreateMenuOpen(false)
     }
 
     document.addEventListener('pointerdown', handlePointerDown)
@@ -789,7 +734,7 @@ export default function JobsQuotingList() {
       document.removeEventListener('pointerdown', handlePointerDown)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [uploadMenuOpen])
+  }, [createMenuOpen])
 
   useEffect(() => {
     if (!isConfigured || !supabase) {
@@ -967,14 +912,6 @@ export default function JobsQuotingList() {
     }
   }, [busy, runs, user])
 
-  const mergeUploadedRuns = (uploadedRuns: JobsQuotingRun[]) => {
-    const uploadedRunIds = new Set(uploadedRuns.map((run) => run.id))
-    setRuns((currentRuns) => [
-      ...uploadedRuns,
-      ...currentRuns.filter((run) => !uploadedRunIds.has(run.id)),
-    ])
-  }
-
   const deleteQuoteItem = async (item: JobsQuotingItem) => {
     const itemLabel = getItemDNumber(item) ? `D-number ${getItemDNumber(item)}` : getItemFileName(item) || 'this quote item'
     const confirmed = window.confirm(`Delete ${itemLabel}? This will remove only this quote item from the jobs quoting list.`)
@@ -1040,127 +977,6 @@ export default function JobsQuotingList() {
     }
   }
 
-  const applyUploadResult = (result: Awaited<ReturnType<typeof uploadInspectionForQuoting>>) => {
-    const uploadedRuns = result.runs && result.runs.length > 0 ? result.runs : [result.run]
-    mergeUploadedRuns(uploadedRuns)
-    setCurrentQuoteJobsFromItems(result.items)
-    setItems((currentItems) => sortItemsByNewest([...result.items, ...currentItems.filter((item) => !result.items.some((nextItem) => nextItem.id === item.id))]))
-    setMessage(`${result.message ?? 'Inspection report sent to Extend.'} ${uploadProcessingNote}`)
-  }
-
-  const uploadGiantPdf = async (fileList: FileList | null) => {
-    const file = Array.from(fileList ?? []).find((currentFile) => currentFile.name.toLowerCase().endsWith('.pdf'))
-    if (!file) {
-      setMessage('Choose a PDF inspection report to upload.')
-      return
-    }
-
-    setBusy(true)
-    setUploadMenuOpen(false)
-    setMessage(`Sending ${file.name} to Extend for splitting.`)
-
-    try {
-      const result = await uploadInspectionForQuoting(file)
-      applyUploadResult(result)
-    } catch (error) {
-      setMessage(getFriendlyErrorMessage(error))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const uploadFolderThroughSplitter = async (fileList: FileList | null) => {
-    const files = Array.from(fileList ?? []).filter((currentFile) => currentFile.name.toLowerCase().endsWith('.pdf'))
-    if (files.length === 0) {
-      setMessage('Choose at least one PDF inspection report to upload.')
-      return
-    }
-
-    const folderName = getFileListFolderName(files) || `${files.length} inspection reports`
-    setBusy(true)
-    setUploadMenuOpen(false)
-    setMessage(`Sending ${folderName} through the split workflow.`)
-
-    try {
-      let firstResult: Awaited<ReturnType<typeof uploadInspectionForQuoting>> | null = null
-      const uploadedItems: JobsQuotingItem[] = []
-
-      for (const [fileIndex, file] of files.entries()) {
-        setMessage(`Sending PDF ${fileIndex + 1} of ${files.length} through the split workflow.`)
-        const result = await uploadInspectionForQuoting(file, folderName)
-        const uploadedRuns = renameRunsForDisplay(result.runs && result.runs.length > 0 ? result.runs : [result.run], folderName)
-        mergeUploadedRuns(uploadedRuns)
-        uploadedItems.push(...result.items)
-
-        if (!firstResult) {
-          firstResult = result
-          setItems((currentItems) => sortItemsByNewest([...result.items, ...currentItems.filter((item) => !result.items.some((nextItem) => nextItem.id === item.id))]))
-        }
-      }
-
-      setCurrentQuoteJobsFromItems(uploadedItems)
-      setMessage(`${files.length} PDFs from ${folderName} sent through the split workflow. ${uploadProcessingNote}`)
-    } catch (error) {
-      setMessage(getFriendlyErrorMessage(error))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const uploadExtractOnlyPdfs = async (fileList: FileList | null) => {
-    const files = Array.from(fileList ?? []).filter((currentFile) => currentFile.name.toLowerCase().endsWith('.pdf'))
-    if (files.length === 0) {
-      setMessage('Choose at least one PDF inspection report to upload.')
-      return
-    }
-
-    setBusy(true)
-    setUploadMenuOpen(false)
-    const folderName = getFileListFolderName(files)
-    const sourceFileName = folderName || undefined
-    const batches = chunkFilesForUpload(files)
-    setMessage(
-      files.length === 1
-        ? `Sending ${files[0].name} to Extend for extraction.`
-        : `Uploading ${files.length} PDFs in ${batches.length} batches.`,
-    )
-
-    try {
-      let firstResult: Awaited<ReturnType<typeof uploadExtractOnlyInspectionForQuoting>> | null = null
-      const uploadedItems: JobsQuotingItem[] = []
-      for (const [batchIndex, batch] of batches.entries()) {
-        setMessage(`Uploading batch ${batchIndex + 1} of ${batches.length} (${batch.length} PDF${batch.length === 1 ? '' : 's'}).`)
-        const result = await uploadExtractOnlyInspectionForQuoting(batch, sourceFileName)
-        const uploadedRuns = sourceFileName
-          ? renameRunsForDisplay(result.runs && result.runs.length > 0 ? result.runs : [result.run], sourceFileName)
-          : result.runs && result.runs.length > 0
-            ? result.runs
-            : [result.run]
-        mergeUploadedRuns(uploadedRuns)
-        uploadedItems.push(...result.items)
-
-        if (!firstResult) {
-          firstResult = result
-          setItems((currentItems) => sortItemsByNewest([...result.items, ...currentItems.filter((item) => !result.items.some((nextItem) => nextItem.id === item.id))]))
-        }
-      }
-
-      setCurrentQuoteJobsFromItems(uploadedItems)
-
-      if (firstResult) {
-        setMessage(
-          batches.length === 1
-            ? firstResult.message ?? 'Inspection report sent to Extend.'
-            : `${files.length} PDFs uploaded in ${batches.length} batches. Runs will refresh as Extend finishes.`,
-        )
-      }
-    } catch (error) {
-      setMessage(getFriendlyErrorMessage(error))
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const importExternalInspectionReportsForJob = async () => {
     const jobNumbers = externalJobNumberInput
       .split(/[\s,]+/)
@@ -1174,7 +990,7 @@ export default function JobsQuotingList() {
 
     setBusy(true)
     setExternalJobImporting(true)
-    setUploadMenuOpen(false)
+    setCreateMenuOpen(false)
     setMessage(`Checking for a matching quote job for ${jobNumbers.join(', ')}.`)
 
     let jobsToImport: string[] = []
@@ -1303,7 +1119,7 @@ export default function JobsQuotingList() {
   }
 
   const openCreateDNumberModal = () => {
-    setUploadMenuOpen(false)
+    setCreateMenuOpen(false)
     setCreateDNumberModalOpen(true)
     setMessage('')
   }
@@ -1311,7 +1127,7 @@ export default function JobsQuotingList() {
   const syncExternalWorkOrders = async () => {
     setBusy(true)
     setExternalWorkOrdersSyncing(true)
-    setUploadMenuOpen(false)
+    setCreateMenuOpen(false)
     setMessage('Syncing current work orders for all customers...')
 
     try {
@@ -1398,7 +1214,7 @@ export default function JobsQuotingList() {
     blankQuoteCreateInFlight.current = true
     setBusy(true)
     setCreateBlankSubmitting(true)
-    setUploadMenuOpen(false)
+    setCreateMenuOpen(false)
     setMessage('Creating blank quote report.')
 
     try {
@@ -1415,7 +1231,7 @@ export default function JobsQuotingList() {
   }
 
   const openInspectionQuoteModal = () => {
-    setUploadMenuOpen(false)
+    setCreateMenuOpen(false)
     setInspectionQuoteModalOpen(true)
     setMessage('')
   }
@@ -1632,49 +1448,17 @@ export default function JobsQuotingList() {
               <span>{externalJobImporting ? 'Importing' : 'Import Job'}</span>
             </button>
           </form>
-          <input
-            ref={extractPdfInputRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            className="hidden"
-            onChange={(event) => {
-              uploadExtractOnlyPdfs(event.currentTarget.files)
-              event.currentTarget.value = ''
-            }}
-          />
-          <input
-            ref={splitFolderInputRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            multiple
-            className="hidden"
-            {...{ webkitdirectory: '', directory: '' }}
-            onChange={(event) => {
-              uploadFolderThroughSplitter(event.currentTarget.files)
-              event.currentTarget.value = ''
-            }}
-          />
-          <input
-            ref={giantPdfInputRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            className="hidden"
-            onChange={(event) => {
-              uploadGiantPdf(event.currentTarget.files)
-              event.currentTarget.value = ''
-            }}
-          />
-          <div ref={uploadMenuRef} className="relative">
+          <div ref={createMenuRef} className="relative">
             <button
               type="button"
               disabled={busy}
-              onClick={() => setUploadMenuOpen((currentOpen) => !currentOpen)}
+              onClick={() => setCreateMenuOpen((currentOpen) => !currentOpen)}
               className="rounded-md bg-white px-4 py-2 text-sm font-black text-[var(--deshazo-blue)] transition hover:bg-[#e6efff] disabled:cursor-not-allowed disabled:opacity-60"
-              aria-expanded={uploadMenuOpen}
+              aria-expanded={createMenuOpen}
             >
               Create New
             </button>
-            {uploadMenuOpen ? (
+            {createMenuOpen ? (
               <div className="absolute right-0 top-[calc(100%+14px)] z-50 w-[340px] rounded-md border border-[#d3dbea] bg-white p-2 text-[var(--deshazo-text)] shadow-[0_24px_70px_-34px_rgba(15,23,42,0.55)]">
                 <form
                   className="mb-2 rounded-md border border-[#d3dbea] bg-[#f8fbff] p-2 md:hidden"
@@ -1742,34 +1526,6 @@ export default function JobsQuotingList() {
                       ) : null}
                       <span>Inspection Quote</span>
                     </button>
-                    {canUseDeveloperQuoteTools ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => extractPdfInputRef.current?.click()}
-                          className="rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          Upload PDF
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => splitFolderInputRef.current?.click()}
-                          className="rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          Choose Folder
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => giantPdfInputRef.current?.click()}
-                          className="rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          Giant PDF
-                        </button>
-                      </>
-                    ) : null}
                   </div>
                 </div>
               </div>
