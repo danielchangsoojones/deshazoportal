@@ -37,3 +37,14 @@ test('a mixed batch links only the matched reports with no quote items or with e
   assert.equal(notices[0].text, 'Job 0275878 has 1 new quote item and 1 existing quote item.')
   assert.deepEqual(notices.map((notice) => notice.workOrderId), [null, 72451, null])
 })
+
+
+test('directs D-numbers entered in Job # to the D-number quote option', () => {
+  assert.deepEqual(getInspectionImportNotice({
+    jobNumber: 'D544225',
+    error: 'Cannot find a matching job number in the database for D544225.',
+  }), {
+    text: 'D544225 is a D-number. Use Create New → Create with D Number.',
+    workOrderId: null,
+  })
+})

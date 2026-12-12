@@ -11,6 +11,13 @@ export function getInspectionImportNotice(row: ImportRow) {
 
   if (row.error) {
     if (!workOrderId && /cannot find a matching job number/i.test(row.error)) {
+      const dNumber = row.jobNumber?.trim().toUpperCase().replace(/\s+/g, '')
+      if (dNumber && /^D\d{6}$/.test(dNumber)) {
+        return {
+          text: `${dNumber} is a D-number. Use Create New → Create with D Number.`,
+          workOrderId,
+        }
+      }
       const subject = row.jobNumber ? `job ${row.jobNumber}` : 'this job'
       return { text: `No synced inspection report was found for ${subject}.`, workOrderId }
     }
