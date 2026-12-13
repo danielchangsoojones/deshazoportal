@@ -1536,6 +1536,7 @@ export default function JobsQuotingList() {
             onSignOut={handleSignOut}
             tone="light"
             showAssignedBranches
+            showQuoteUserRoles
             onAssignedBranchesUpdated={(branches) => {
               const codes = branches.map(normalizeQuoteBranchCode)
               setBranchMembership({ userId: user.id, codes })

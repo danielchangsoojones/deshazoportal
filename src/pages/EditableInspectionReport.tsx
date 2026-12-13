@@ -6887,6 +6887,7 @@ export default function EditableInspectionReport({
                 onProfileUpdated={(profile) => setUserProfile(profile)}
                 tone="light"
                 showAssignedBranches
+                showQuoteUserRoles
               />
             ) : null}
           </div>

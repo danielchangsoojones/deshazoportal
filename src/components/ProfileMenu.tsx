@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
+import QuoteUsersAndRoles from './QuoteUsersAndRoles'
+import { getOwnQuoteRole } from '../lib/quoteUserRoles'
 import { ProfileBranchPicker } from './ProfileBranchPicker'
 import { getCurrentUserBranches } from '../lib/userTags'
 import {
@@ -18,6 +20,7 @@ type ProfileMenuProps = {
   onProfileUpdated?: (profile: UserProfile) => void
   tone?: 'blue' | 'light'
   showAssignedBranches?: boolean
+  showQuoteUserRoles?: boolean
 }
 
 function AssignedBranches({ branches, loadFailed }: { branches: string[] | null; loadFailed: boolean }) {
@@ -56,8 +59,11 @@ export default function ProfileMenu({
   onAssignedBranchesUpdated,
   tone = 'blue',
   showAssignedBranches = false,
+  showQuoteUserRoles = false,
 }: ProfileMenuProps) {
   const [open, setOpen] = useState(false)
+  const [managerId, setManagerId] = useState<string | null>(null)
+  const [userRolesOpen, setUserRolesOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [profile, setProfile] = useState<UserProfile>(() => getDefaultUserProfile(user))
   const [draftProfile, setDraftProfile] = useState(() => ({
@@ -111,6 +117,18 @@ export default function ProfileMenu({
       active = false
     }
   }, [user])
+
+  useEffect(() => {
+    if (!open || !showQuoteUserRoles) return
+
+    let active = true
+    getOwnQuoteRole().then((role) => {
+      if (active) setManagerId(role === 'manager' ? user.id : null)
+    }).catch(() => {
+      if (active) setManagerId(null)
+    })
+    return () => { active = false }
+  }, [open, showQuoteUserRoles, user.id])
 
   useEffect(() => {
     if (!open || !showAssignedBranches) return
@@ -305,6 +323,15 @@ export default function ProfileMenu({
                 </button>
               </>
             )}
+            {showQuoteUserRoles && managerId === user.id && !editing && (
+              <button
+                type="button"
+                onClick={() => setUserRolesOpen(true)}
+                className="w-full rounded-xl border border-[var(--deshazo-border)] bg-white px-4 py-2.5 text-sm font-black text-[var(--deshazo-blue)] hover:bg-[var(--deshazo-surface)]"
+              >
+                Users and Roles
+              </button>
+            )}
             {profileMessage ? (
               <p className="rounded-xl border border-[var(--deshazo-border)] bg-[var(--deshazo-surface)] px-3 py-2 text-xs font-bold text-[rgba(21,24,33,0.72)]">
                 {profileMessage}
@@ -319,6 +346,9 @@ export default function ProfileMenu({
             </button>
           </div>
         </div>
+      )}
+      {userRolesOpen && managerId === user.id && (
+        <QuoteUsersAndRoles currentUserId={user.id} onClose={() => setUserRolesOpen(false)} />
       )}
     </div>
   )

@@ -89,7 +89,7 @@ export default function DeshazoInternalDashboard() {
             </span>
           </button>
 
-          <ProfileMenu user={user} onSignOut={handleSignOut} showAssignedBranches />
+          <ProfileMenu user={user} onSignOut={handleSignOut} showAssignedBranches showQuoteUserRoles />
         </div>
       </header>
 
