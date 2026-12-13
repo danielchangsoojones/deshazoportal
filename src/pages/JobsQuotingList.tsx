@@ -13,7 +13,6 @@ import {
   getJobsQuotingItemsForJobNumbers,
   getJobsQuotingItemsForRuns,
   getJobsQuotingRuns,
-  getQuoteBranchesByWorkOrderId,
   QuoteImportResponseUnavailable,
   saveJobsQuotingItemResult,
   syncExternalWorkOrdersForQuoting,
@@ -24,8 +23,9 @@ import {
   type JobsQuotingRun,
 } from '../lib/jobsQuoting'
 import { getInspectionImportNotice } from '../lib/inspectionImportNotice'
+import { getQuoteUserBranches } from '../lib/quoteUserRoles'
 import { normalizeQuoteBranchCode } from '../lib/quoteBranches'
-import { getCurrentUserBranches, getCurrentUserTag, getUserDisplayNames } from '../lib/userTags'
+import { getCurrentUserTag, getUserDisplayNames } from '../lib/userTags'
 
 const activeStatuses = new Set(['uploading', 'pending', 'processing', 'needs_review'])
 const currentQuoteJobsStorageKey = 'deshazo-jobs-quoting-current-jobs'
@@ -530,8 +530,7 @@ export default function JobsQuotingList() {
   const [itemsLoading, setItemsLoading] = useState(false)
   const [quoteJobListScope, setQuoteJobListScope] = useState<QuoteJobListScope>('current')
   const [branchMembership, setBranchMembership] = useState<{ userId: string; codes: string[] | null } | null>(null)
-  const [workOrderBranches, setWorkOrderBranches] = useState<Map<number, string> | null>(null)
-  const [branchLookupError, setBranchLookupError] = useState(false)
+  const [requestedBranch, setRequestedBranch] = useState('')
   const [creatorFilter, setCreatorFilter] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
@@ -582,17 +581,13 @@ export default function JobsQuotingList() {
   const branchCodes = [...new Set(assignedBranchCodes ?? [])]
   const activeBranch = quoteJobListScope.startsWith('branch:') ? quoteJobListScope.slice(7) : null
   const hasActiveBranchMembership = activeBranch !== null && Boolean(assignedBranchCodes?.includes(activeBranch))
-  const branchItems = useMemo(() => {
-    if (!hasActiveBranchMembership || !workOrderBranches) return []
-    return items.filter((item) => {
-      const workOrderId = item.deshazoExternalInspectionReportWorkOrderId
-      return workOrderId !== null && workOrderBranches.get(workOrderId) === activeBranch
-    })
-  }, [activeBranch, hasActiveBranchMembership, items, workOrderBranches])
+  const branchItems = useMemo(
+    () => hasActiveBranchMembership ? items.filter((item) => item.branchCode === activeBranch) : [],
+    [activeBranch, hasActiveBranchMembership, items],
+  )
   const branchCreatorIds = [...new Set(branchItems.map(getItemUploaderId).filter((id): id is string => id !== null))]
-  const workOrderIds = useMemo(() => [...new Set(items.flatMap((item) => (
-    item.deshazoExternalInspectionReportWorkOrderId === null ? [] : [item.deshazoExternalInspectionReportWorkOrderId]
-  )))], [items])
+  const creationBranch = branchCodes.includes(requestedBranch) ? requestedBranch : hasActiveBranchMembership
+    ? activeBranch : branchCodes.length === 1 ? branchCodes[0] : ''
   const scopeTabs: { id: QuoteJobListScope; label: string }[] = [
     { id: 'current', label: 'Current' },
     { id: 'yours', label: 'Yours' },
@@ -813,7 +808,7 @@ export default function JobsQuotingList() {
   useEffect(() => {
     if (!userId) return
     let active = true
-    getCurrentUserBranches(userId)
+    getQuoteUserBranches(userId)
       .then((codes) => {
         if (active) setBranchMembership({ userId, codes: codes.map(normalizeQuoteBranchCode) })
       })
@@ -822,21 +817,6 @@ export default function JobsQuotingList() {
       })
     return () => { active = false }
   }, [userId])
-
-  useEffect(() => {
-    if (!hasActiveBranchMembership) return
-    let active = true
-    setWorkOrderBranches(null)
-    setBranchLookupError(false)
-    getQuoteBranchesByWorkOrderId(workOrderIds)
-      .then((branches) => {
-        if (active) setWorkOrderBranches(branches)
-      })
-      .catch(() => {
-        if (active) setBranchLookupError(true)
-      })
-    return () => { active = false }
-  }, [hasActiveBranchMembership, workOrderIds])
 
   useEffect(() => {
     const userIds = [
@@ -1016,7 +996,7 @@ export default function JobsQuotingList() {
       }
 
       setMessage('Loading quote items for the matching jobs.')
-      const result = await createJobQuotingItemsFromExternalInspectionReports(jobsToImport)
+      const result = await createJobQuotingItemsFromExternalInspectionReports(jobsToImport, creationBranch || undefined)
       const importedRows = result.results.filter((item) => (item.createdOrUpdated ?? 0) > 0 || (item.existingQuoteItems?.length ?? 0) > 0)
       const displayedJobNumbers = [...existingJobNumbers, ...importedRows.map((item) => item.jobNumber).filter((job): job is string => Boolean(job))]
       if (existingItems.length || importedRows.length) {
@@ -1196,7 +1176,7 @@ export default function JobsQuotingList() {
     setMessage(`Creating quote report for ${normalizedDNumber}.`)
 
     try {
-      const result = await createJobQuotingItemFromExternalCraneDNumber(normalizedDNumber)
+      const result = await createJobQuotingItemFromExternalCraneDNumber(normalizedDNumber, creationBranch || undefined)
       setCurrentQuoteJobsFromItemIds([result.itemId])
       setCreateDNumberModalOpen(false)
       setCreateDNumberInput('')
@@ -1210,7 +1190,7 @@ export default function JobsQuotingList() {
   }
 
   const createBlankQuoteItem = async () => {
-    if (blankQuoteCreateInFlight.current) return
+    if (!creationBranch || blankQuoteCreateInFlight.current) return
     blankQuoteCreateInFlight.current = true
     setBusy(true)
     setCreateBlankSubmitting(true)
@@ -1218,7 +1198,7 @@ export default function JobsQuotingList() {
     setMessage('Creating blank quote report.')
 
     try {
-      const result = await createBlankJobQuotingItem()
+      const result = await createBlankJobQuotingItem(creationBranch)
       setCurrentQuoteJobsFromItemIds([result.itemId])
       navigate(`/editable-inspection-report?jobsQuotingItemId=${encodeURIComponent(result.itemId)}`)
     } catch (error) {
@@ -1244,6 +1224,7 @@ export default function JobsQuotingList() {
   }
 
   const createInspectionQuote = async () => {
+    if (!creationBranch) return
     if (inspectionQuoteSelectedSectionIds.length === 0) {
       setMessage('Choose at least one inspection quote section.')
       return
@@ -1254,7 +1235,7 @@ export default function JobsQuotingList() {
     setMessage('Creating inspection quote report.')
 
     try {
-      const result = await createInspectionQuoteItem(inspectionQuoteSelectedSectionIds)
+      const result = await createInspectionQuoteItem(inspectionQuoteSelectedSectionIds, creationBranch)
       setCurrentQuoteJobsFromItemIds([result.itemId])
       setInspectionQuoteModalOpen(false)
       navigate(`/editable-inspection-report?jobsQuotingItemId=${encodeURIComponent(result.itemId)}`)
@@ -1495,10 +1476,21 @@ export default function JobsQuotingList() {
                 </form>
                 <div className="rounded-md border border-[#d3dbea] bg-[#f8fbff] p-2">
                   <div className="text-[12px] font-black uppercase text-[var(--deshazo-blue)]">Create New</div>
+                  <label className="mt-2 block text-xs font-bold">
+                    Quote branch
+                    <select
+                      value={creationBranch}
+                      onChange={(event) => setRequestedBranch(event.currentTarget.value)}
+                      className="mt-1 w-full rounded-md border border-[#c7d1e2] bg-white px-2 py-2"
+                    >
+                      <option value="" disabled>{branchCodes.length ? 'Choose an assigned branch' : 'No branches assigned'}</option>
+                      {branchCodes.map((code) => <option key={code} value={code}>Branch {code}</option>)}
+                    </select>
+                  </label>
                   <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !creationBranch}
                       onClick={createBlankQuoteItem}
                       className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -1517,7 +1509,7 @@ export default function JobsQuotingList() {
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !creationBranch}
                       onClick={openInspectionQuoteModal}
                       className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -2149,25 +2141,21 @@ export default function JobsQuotingList() {
                   </tbody>
                 </table>
 
-                {activeBranch && hasActiveBranchMembership && !workOrderBranches && !branchLookupError ? (
-                  <p className="px-5 py-6 text-sm font-semibold" role="status">Loading branch quotes…</p>
-                ) : null}
-                {!jobsListLoading && sortedJobGroups.length === 0 &&
-                  (!activeBranch || !hasActiveBranchMembership || workOrderBranches || branchLookupError) ? (
+                {!jobsListLoading && sortedJobGroups.length === 0 ? (
                   <div className="px-5 py-16 text-center">
                     <p className="text-base font-black text-[var(--deshazo-text)]">
                       {searchQuery.trim()
                         ? 'No matching quote reports.'
                         : quoteJobListScope === 'current'
                           ? 'No current job selected yet.'
-                          : activeBranch && branchLookupError ? 'Unable to load branch quotes.' : 'No quotes in this view yet.'}
+                          : 'No quotes in this view yet.'}
                     </p>
                     <p className="mt-2 text-sm font-semibold text-[#747b8a]">
                       {searchQuery.trim()
                         ? 'Try searching another D-number or job number.'
                         : quoteJobListScope === 'current'
                           ? 'Import a job to show it here, or switch to Yours to see your quote history.'
-                        : activeBranch ? 'Only quotes linked to a matching service location appear in branch views.' : 'Quotes you create will appear here.'}
+                        : activeBranch ? 'Quotes assigned to this branch appear here.' : 'Quotes you create will appear here.'}
                     </p>
                   </div>
                 ) : null}

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
+import QuoteDefaultNotes from './QuoteDefaultNotes'
 import QuoteUsersAndRoles from './QuoteUsersAndRoles'
-import { getOwnQuoteRole } from '../lib/quoteUserRoles'
-import { ProfileBranchPicker } from './ProfileBranchPicker'
-import { getCurrentUserBranches } from '../lib/userTags'
+import { getOwnQuoteRole, getQuoteUserBranches } from '../lib/quoteUserRoles'
 import {
   getCurrentUserProfile,
   getDefaultUserProfile,
@@ -64,6 +63,7 @@ export default function ProfileMenu({
   const [open, setOpen] = useState(false)
   const [managerId, setManagerId] = useState<string | null>(null)
   const [userRolesOpen, setUserRolesOpen] = useState(false)
+  const [defaultNotesOpen, setDefaultNotesOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [profile, setProfile] = useState<UserProfile>(() => getDefaultUserProfile(user))
   const [draftProfile, setDraftProfile] = useState(() => ({
@@ -72,7 +72,6 @@ export default function ProfileMenu({
     phone: profile.phone,
   }))
   const [profileLoading, setProfileLoading] = useState(false)
-  const [draftBranches, setDraftBranches] = useState<string[] | null>(null)
   const [branchLookup, setBranchLookup] = useState<{ userId: string; branches: string[] | null } | null>(null)
   const currentBranchLookup = branchLookup?.userId === user.id ? branchLookup : null
   const branches = currentBranchLookup?.branches ?? null
@@ -134,7 +133,7 @@ export default function ProfileMenu({
     if (!open || !showAssignedBranches) return
 
     let active = true
-    getCurrentUserBranches(user.id)
+    getQuoteUserBranches(user.id)
       .then((assignedBranches) => {
         if (active) setBranchLookup({ userId: user.id, branches: assignedBranches })
       })
@@ -187,7 +186,6 @@ export default function ProfileMenu({
       phone: profile.phone,
     })
     setProfileMessage('')
-    setDraftBranches(null)
     setEditing(true)
   }
 
@@ -196,17 +194,7 @@ export default function ProfileMenu({
     setProfileMessage('')
 
     try {
-      const nextBranches = showAssignedBranches && branches !== null && draftBranches !== null
-        ? draftBranches
-        : undefined
-      const changedBranches = nextBranches && JSON.stringify(nextBranches) !== JSON.stringify(branches)
-        ? nextBranches
-        : undefined
-      const savedProfile = await saveCurrentUserProfile(user, draftProfile, changedBranches)
-      if (changedBranches) {
-        setBranchLookup({ userId: user.id, branches: changedBranches })
-        onAssignedBranchesUpdated?.(changedBranches)
-      }
+      const savedProfile = await saveCurrentUserProfile(user, draftProfile)
       setProfile(savedProfile)
       setDraftProfile({
         name: savedProfile.name,
@@ -286,13 +274,6 @@ export default function ProfileMenu({
                     />
                   </label>
                 ))}
-                {showAssignedBranches && branches !== null ? (
-                  <ProfileBranchPicker
-                    value={draftBranches ?? branches}
-                    onChange={setDraftBranches}
-                    disabled={profileSaving}
-                  />
-                ) : null}
                 <div className="flex gap-2">
                   <button
                     type="button"
@@ -332,6 +313,15 @@ export default function ProfileMenu({
                 Users and Roles
               </button>
             )}
+            {showQuoteUserRoles && managerId === user.id && !editing && (
+              <button
+                type="button"
+                onClick={() => setDefaultNotesOpen(true)}
+                className="w-full rounded-xl border border-[var(--deshazo-border)] bg-white px-4 py-2.5 text-sm font-black text-[var(--deshazo-blue)] hover:bg-[var(--deshazo-surface)]"
+              >
+                Default Notes
+              </button>
+            )}
             {profileMessage ? (
               <p className="rounded-xl border border-[var(--deshazo-border)] bg-[var(--deshazo-surface)] px-3 py-2 text-xs font-bold text-[rgba(21,24,33,0.72)]">
                 {profileMessage}
@@ -347,8 +337,12 @@ export default function ProfileMenu({
           </div>
         </div>
       )}
+      {defaultNotesOpen && managerId === user.id && <QuoteDefaultNotes onClose={() => setDefaultNotesOpen(false)} />}
       {userRolesOpen && managerId === user.id && (
-        <QuoteUsersAndRoles currentUserId={user.id} onClose={() => setUserRolesOpen(false)} />
+        <QuoteUsersAndRoles currentUserId={user.id} onBranchesSaved={(branches) => {
+          setBranchLookup({ userId: user.id, branches })
+          onAssignedBranchesUpdated?.(branches)
+        }} onClose={() => setUserRolesOpen(false)} />
       )}
     </div>
   )

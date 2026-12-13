@@ -75,7 +75,6 @@ export async function getCurrentUserProfile(user: User) {
 export async function saveCurrentUserProfile(
   user: User,
   profile: Pick<UserProfile, 'name' | 'email' | 'phone'>,
-  branches?: string[],
 ) {
   if (!supabase) {
     throw new Error('Supabase is not configured.')
@@ -91,18 +90,6 @@ export async function saveCurrentUserProfile(
 
   if (!email) {
     throw new Error('Enter your email.')
-  }
-
-  if (branches !== undefined) {
-    const { data, error } = await supabase.rpc('save_own_deshazo_profile_branches', {
-      profile_name: name,
-      profile_email: email,
-      profile_phone: phone,
-      branch_codes: branches,
-    }).single()
-
-    if (error) throw new Error(error.message)
-    return mapUserProfile(data as UserProfileRow)
   }
 
   const { data, error } = await supabase

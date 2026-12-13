@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { listQuoteUsers, setQuoteUserRole, type QuotePortalUser, type QuoteUserRole } from '../lib/quoteUserRoles'
+import { ProfileBranchPicker } from './ProfileBranchPicker'
+import { getQuoteUserBranches, setQuoteUserBranches, listQuoteUsers, setQuoteUserRole, type QuotePortalUser, type QuoteUserRole } from '../lib/quoteUserRoles'
 
 const buttonStyle = 'rounded-lg border border-[var(--deshazo-border)] px-3 py-2 text-sm font-bold text-[var(--deshazo-blue)] hover:bg-[var(--deshazo-surface)]'
 
-export default function QuoteUsersAndRoles({ currentUserId, onClose }: {
+export default function QuoteUsersAndRoles({ currentUserId, onBranchesSaved, onClose }: {
   currentUserId: string
+  onBranchesSaved: (branches: string[]) => void
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -14,6 +16,7 @@ export default function QuoteUsersAndRoles({ currentUserId, onClose }: {
   const [saveError, setSaveError] = useState('')
   const [savingId, setSavingId] = useState<string | null>(null)
   const [showSignupLink, setShowSignupLink] = useState(false)
+  const [branchEditor, setBranchEditor] = useState<{ id: string; branches: string[] | null } | null>(null)
   const [copyStatus, setCopyStatus] = useState('')
   const signupUrl = new URL('/quotelogin', window.location.origin).href
 
@@ -40,6 +43,32 @@ export default function QuoteUsersAndRoles({ currentUserId, onClose }: {
       setUsers((rows) => rows?.map((row) => row.id === id ? { ...row, role } : row) ?? null)
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Unable to save the role.')
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  async function openBranches(id: string) {
+    setSaveError('')
+    setBranchEditor({ id, branches: null })
+    try {
+      const branches = await getQuoteUserBranches(id)
+      setBranchEditor((current) => current?.id === id ? { id, branches } : current)
+    } catch (error) {
+      setBranchEditor(null)
+      setSaveError(error instanceof Error ? error.message : 'Unable to load branch assignments.')
+    }
+  }
+
+  async function saveBranches(id: string, branches: string[]) {
+    setSavingId(id)
+    setSaveError('')
+    try {
+      const saved = await setQuoteUserBranches(id, branches)
+      if (id === currentUserId) onBranchesSaved(saved)
+      setBranchEditor(null)
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Unable to save branch assignments.')
     } finally {
       setSavingId(null)
     }
@@ -84,11 +113,17 @@ export default function QuoteUsersAndRoles({ currentUserId, onClose }: {
         {loadError ? <p role="alert" className="text-sm text-red-700">{loadError}</p> : !users ? <p role="status">Loading users…</p> : (
           <ul className="divide-y divide-[var(--deshazo-border)]">
             {users.map((user) => (
-              <li key={user.id} className="flex items-center justify-between gap-3 py-3">
+              <li key={user.id} className="space-y-3 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 break-words text-sm">
                   <p className="font-bold">{user.name || user.email || 'Portal user'}{user.id === currentUserId ? ' (you)' : ''}</p>
                   {user.name && user.email && <p>{user.email}</p>}
                 </div>
+                <div className="flex items-center gap-2">
+                <button type="button" className={buttonStyle} disabled={savingId !== null} onClick={() => void openBranches(user.id)}
+                  aria-label={`Edit branches for ${user.email || user.name || user.id}`}>
+                  Branches
+                </button>
                 {user.id === currentUserId ? <span className="text-sm font-semibold">Manager</span> : (
                   <select
                     aria-label={`Role for ${user.email || user.name || user.id}`}
@@ -101,11 +136,27 @@ export default function QuoteUsersAndRoles({ currentUserId, onClose }: {
                     <option value="manager">Manager</option>
                   </select>
                 )}
+                </div>
+                </div>
+                {branchEditor?.id === user.id && (
+                  <div className="space-y-2 rounded-xl bg-[var(--deshazo-surface)] p-3">
+                    {branchEditor.branches === null ? <p role="status">Loading branches…</p> : (
+                      <>
+                        <ProfileBranchPicker value={branchEditor.branches}
+                          onChange={(branches) => setBranchEditor({ id: user.id, branches })}
+                          disabled={savingId !== null} />
+                        <button type="button" className={buttonStyle} disabled={savingId !== null}
+                          onClick={() => void saveBranches(user.id, branchEditor.branches ?? [])}>Save branches</button>
+                      </>
+                    )}
+                    <button type="button" className={buttonStyle} disabled={savingId !== null} onClick={() => setBranchEditor(null)}>Cancel</button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
         )}
-        {savingId && <p role="status" className="text-sm">Saving role…</p>}
+        {savingId && <p role="status" className="text-sm">Saving changes…</p>}
         {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
       </div>
     </dialog>

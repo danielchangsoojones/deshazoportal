@@ -28,3 +28,34 @@ export async function setQuoteUserRole(id: string, role: QuoteUserRole) {
   const { error } = await supabase.rpc('set_deshazo_quote_user_role', { target_user_id: id, new_role: role })
   if (error) throw new Error(error.message)
 }
+
+export async function getQuoteUserBranches(userId: string): Promise<string[]> {
+  if (!supabase) throw new Error('The portal database is unavailable.')
+  const { data, error } = await supabase.rpc('get_deshazo_quote_branches', { target: userId })
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+export async function setQuoteUserBranches(userId: string, branches: string[]): Promise<string[]> {
+  if (!supabase) throw new Error('The portal database is unavailable.')
+  const { data, error } = await supabase.rpc('set_deshazo_quote_branches', { target: userId, codes: branches })
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export type BranchNotes = { frequent: string | null; periodic: string | null }
+
+export async function getQuoteBranchNotes(branch: string): Promise<BranchNotes | null> {
+  if (!supabase) throw new Error('The portal database is unavailable.')
+  const { data, error } = await supabase.rpc('get_deshazo_quote_branch_notes', { code: branch })
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function setQuoteBranchNotes(branches: string[], notes: BranchNotes) {
+  if (!supabase) throw new Error('The portal database is unavailable.')
+  const { error } = await supabase.rpc('set_deshazo_quote_branch_notes', {
+    codes: branches, frequent_note: notes.frequent, periodic_note: notes.periodic,
+  })
+  if (error) throw new Error(error.message)
+}

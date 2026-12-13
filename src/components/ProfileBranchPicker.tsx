@@ -8,9 +8,11 @@ type ProfileBranchPickerProps = {
   value: string[]
   onChange: (branches: string[]) => void
   disabled: boolean
+  label?: string
+  single?: boolean
 }
 
-export function ProfileBranchPicker({ value, onChange, disabled }: ProfileBranchPickerProps) {
+export function ProfileBranchPicker({ value, onChange, disabled, label = 'Assigned branches', single = false }: ProfileBranchPickerProps) {
   const inputId = useId()
   const resultsId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -42,7 +44,7 @@ export function ProfileBranchPicker({ value, onChange, disabled }: ProfileBranch
   const selectBranch = (code: string) => {
     if (selectedCodes.has(code)) return
 
-    onChange([...value, code])
+    onChange(single ? [code] : [...value, code])
     setQuery('')
     inputRef.current?.focus()
     setOpen(false)
@@ -56,7 +58,7 @@ export function ProfileBranchPicker({ value, onChange, disabled }: ProfileBranch
       }}
     >
       <label htmlFor={inputId} className="text-[11px] font-black uppercase tracking-[0.08em] text-[rgba(21,24,33,0.58)]">
-        Assigned branches
+        {label}
       </label>
       {selectedCodes.size > 0 ? (
         <ul aria-label="Selected branches" className="flex flex-wrap gap-1.5">

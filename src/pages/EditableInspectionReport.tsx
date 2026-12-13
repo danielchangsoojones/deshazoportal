@@ -1,3 +1,4 @@
+import { defaultInspectionBranchNotes } from '../lib/defaultInspectionBranchNotes'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { User } from '@supabase/supabase-js'
@@ -297,34 +298,7 @@ const defaultInspectionQuoteTemplateNote =
   'Inspections will reduce downtime, increase productivity and help prevent unforeseen safety hazards. Any safety concerns identified during the inspection will be reported to the appropriate site contact. Inspection reports will be provided for each crane inspected and will include specific identification of any unsatisfactory items noted during the inspection, along with remediation recommendations. Inspection Reports will be provided for all inspections within 7-10 days following completion of the work.'
 
 const defaultInspectionQuoteScopesBySectionId: Record<string, string> = {
-  'frequent-inspections': [
-    'Frequent Inspections will consist of a visual and operational inspection of the critical components of your overhead crane system, including:',
-    'Control Devices',
-    'Wire Rope and/or Load Chain',
-    'Brakes',
-    'Reeving',
-    'Hook and Hook Latch',
-    'Limit Switches',
-    'Safety Labels',
-    'Warning Devices',
-  ].join('\n'),
-  'periodic-inspections': [
-    'Periodic Inspections will include a more thorough inspection of all items above, and will include additional components:',
-    'Structural Members',
-    'Indicators and Gauges',
-    'Signs and Labels',
-    'Electrical Components',
-    'Connection Points',
-    'Covers and Guards',
-    'Sheaves and Drums',
-    'Bumpers and End Stops',
-    'Shafts, Axles, Wheels and Couplings',
-    'Trolley and Runway Rail',
-    'Brakes (holding and control)',
-    'Runway Structure',
-    'Conductor System',
-    'Below the Hook Devices',
-  ].join('\n'),
+  ...defaultInspectionBranchNotes,
   'preventative-maintenance': [
     'Preventative Maintenance activities can be included and will be suited to the unique needs of each piece of equipment based upon original equipment manufacturer guidance. These activities include:',
     'Top off oil levels of gearboxes',

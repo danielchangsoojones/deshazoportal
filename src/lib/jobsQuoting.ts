@@ -1,4 +1,3 @@
-import { getServiceLocationBranchCode } from './quoteBranches'
 import { normalizeQuoteJobNumber, resolveQuoteJobNumber } from './quoteJobNumber'
 import { supabase } from './supabase'
 
@@ -34,6 +33,7 @@ export type JobsQuotingRun = {
 export type JobsQuotingItem = {
   id: string
   runId: string
+  branchCode: string | null
   uploadedByUserId: string | null
   editableDocumentId: string | null
   documentName: string
@@ -105,6 +105,7 @@ type JobsQuotingRunRow = {
 export type JobsQuotingItemRow = {
   id: string
   run_id: string
+  branch_code?: string | null
   uploaded_by_user_id?: string | null
   editable_document_id: string | null
   document_name: string
@@ -329,6 +330,7 @@ export function mapJobsQuotingItem(row: JobsQuotingItemRow): JobsQuotingItem {
   return {
     id: row.id,
     runId: row.run_id,
+    branchCode: row.branch_code ?? null,
     uploadedByUserId: row.uploaded_by_user_id ?? null,
     editableDocumentId: row.editable_document_id,
     documentName: row.document_name,
@@ -424,6 +426,7 @@ function mapJobsQuotingItemResult(row: JobsQuotingItemResultRow): JobsQuotingIte
 export const jobsQuotingItemSelect = `
   id,
   run_id,
+  branch_code,
   uploaded_by_user_id,
   editable_document_id,
   document_name,
@@ -786,26 +789,6 @@ async function fetchDeshazoExternalApi(
   throw lastError instanceof Error ? lastError : new Error('External API request failed.')
 }
 
-export async function getQuoteBranchesByWorkOrderId(workOrderIds: number[]) {
-  const client = requireSupabase()
-  const branches = new Map<number, string>()
-
-  for (const ids of chunkValues(workOrderIds, runIdFilterChunkSize)) {
-    const { data, error } = await client
-      .from('deshazo_external_work_orders')
-      .select('work_order_id, service_location_name')
-      .in('work_order_id', ids)
-    if (error) throw new Error(error.message)
-
-    for (const row of data ?? []) {
-      const branch = getServiceLocationBranchCode(row.service_location_name)
-      if (branch) branches.set(Number(row.work_order_id), branch)
-    }
-  }
-
-  return branches
-}
-
 export async function getJobsQuotingRuns(): Promise<JobsQuotingRun[]> {
   const client = requireSupabase()
   await getCurrentUserId()
@@ -1045,6 +1028,7 @@ export class QuoteImportResponseUnavailable extends Error {}
 
 export async function createJobQuotingItemsFromExternalInspectionReports(
   jobNumbers: string[],
+  branchCode?: string,
 ): Promise<ExternalInspectionReportQuoteImportResult> {
   const normalizedJobNumbers = jobNumbers.map((jobNumber) => jobNumber.trim()).filter(Boolean)
   if (normalizedJobNumbers.length === 0) {
@@ -1064,7 +1048,7 @@ export async function createJobQuotingItemsFromExternalInspectionReports(
       'X-API-Key': deshazoExternalApiKey,
       'X-Supabase-Access-Token': accessToken,
     },
-    body: JSON.stringify({ jobNumbers: normalizedJobNumbers }),
+    body: JSON.stringify({ jobNumbers: normalizedJobNumbers, branchCode }),
   }, { jobNumbers: normalizedJobNumbers.join(',') }, false).catch((error: unknown) => {
     throw new QuoteImportResponseUnavailable('The import response could not be received.', { cause: error })
   })
@@ -1101,7 +1085,7 @@ export async function createJobQuotingItemsFromExternalInspectionReports(
   return result
 }
 
-export async function createJobQuotingItemFromExternalCraneDNumber(dNumber: string): Promise<ExternalCraneDNumberQuoteCreateResult> {
+export async function createJobQuotingItemFromExternalCraneDNumber(dNumber: string, branchCode?: string): Promise<ExternalCraneDNumberQuoteCreateResult> {
   const normalizedDNumber = dNumber.trim().toUpperCase().replace(/\s+/g, '')
   if (!/^D[0-9]{6}$/.test(normalizedDNumber)) {
     throw new Error('Enter a D number in the format D123456.')
@@ -1120,7 +1104,7 @@ export async function createJobQuotingItemFromExternalCraneDNumber(dNumber: stri
       'X-API-Key': deshazoExternalApiKey,
       'X-Supabase-Access-Token': accessToken,
     },
-    body: JSON.stringify({ dNumber: normalizedDNumber }),
+    body: JSON.stringify({ dNumber: normalizedDNumber, branchCode }),
   }, { dNumber: normalizedDNumber })
 
   const responseText = await response.text()
@@ -1142,7 +1126,7 @@ export async function createJobQuotingItemFromExternalCraneDNumber(dNumber: stri
   return body as ExternalCraneDNumberQuoteCreateResult
 }
 
-export async function createBlankJobQuotingItem(): Promise<BlankQuoteCreateResult> {
+export async function createBlankJobQuotingItem(branchCode: string): Promise<BlankQuoteCreateResult> {
   if (!deshazoExternalApiKey) {
     throw new Error('External sync API key is not configured. Add VITE_DESHAZO_EXTERNAL_API_KEY to the frontend environment.')
   }
@@ -1156,7 +1140,7 @@ export async function createBlankJobQuotingItem(): Promise<BlankQuoteCreateResul
       'X-API-Key': deshazoExternalApiKey,
       'X-Supabase-Access-Token': accessToken,
     },
-    body: JSON.stringify({}),
+    body: JSON.stringify({ branchCode }),
   })
 
   const responseText = await response.text()
@@ -1178,13 +1162,14 @@ export async function createBlankJobQuotingItem(): Promise<BlankQuoteCreateResul
   return body as BlankQuoteCreateResult
 }
 
-export async function createInspectionQuoteItem(selectedSectionIds: string[]): Promise<InspectionQuoteCreateResult> {
+export async function createInspectionQuoteItem(selectedSectionIds: string[], branchCode: string): Promise<InspectionQuoteCreateResult> {
   if (!deshazoExternalApiKey) {
     throw new Error('External sync API key is not configured. Add VITE_DESHAZO_EXTERNAL_API_KEY to the frontend environment.')
   }
 
   const accessToken = await getAccessToken()
   const searchParams = new URLSearchParams()
+  searchParams.set('branchCode', branchCode)
   selectedSectionIds.forEach((sectionId) => searchParams.append('selectedSectionId', sectionId))
   const query = searchParams.toString()
   const response = await fetchDeshazoExternalApi(`/api/external/jobs-quoting/from-inspection-quote${query ? `?${query}` : ''}`, {
