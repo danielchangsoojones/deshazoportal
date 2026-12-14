@@ -28,6 +28,7 @@ import { normalizeQuoteBranchCode } from '../lib/quoteBranches'
 import { getCurrentUserTag, getUserDisplayNames } from '../lib/userTags'
 
 const activeStatuses = new Set(['uploading', 'pending', 'processing', 'needs_review'])
+const preferredQuoteBranchStorageKey = 'deshazo-preferred-quote-branch'
 const currentQuoteJobsStorageKey = 'deshazo-jobs-quoting-current-jobs'
 const quoteImportRecoveryDelaysMs = [0, 2000, 3000, 5000, 7500, 10000, 15000, 15000]
 const runGroupWindowMs = 10 * 60 * 1000
@@ -530,7 +531,7 @@ export default function JobsQuotingList() {
   const [itemsLoading, setItemsLoading] = useState(false)
   const [quoteJobListScope, setQuoteJobListScope] = useState<QuoteJobListScope>('current')
   const [branchMembership, setBranchMembership] = useState<{ userId: string; codes: string[] | null } | null>(null)
-  const [requestedBranch, setRequestedBranch] = useState('')
+  const [branchPreference, setBranchPreference] = useState<{ userId: string; code: string } | null>(null)
   const [creatorFilter, setCreatorFilter] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
@@ -586,6 +587,7 @@ export default function JobsQuotingList() {
     [activeBranch, hasActiveBranchMembership, items],
   )
   const branchCreatorIds = [...new Set(branchItems.map(getItemUploaderId).filter((id): id is string => id !== null))]
+  const requestedBranch = branchPreference && branchPreference.userId === user?.id ? branchPreference.code : ''
   const creationBranch = branchCodes.includes(requestedBranch) ? requestedBranch : hasActiveBranchMembership
     ? activeBranch : branchCodes.length === 1 ? branchCodes[0] : ''
   const scopeTabs: { id: QuoteJobListScope; label: string }[] = [
@@ -805,6 +807,26 @@ export default function JobsQuotingList() {
   }, [user])
 
   const userId = user?.id
+  useEffect(() => {
+    if (!userId) return
+    try {
+      const code = window.localStorage.getItem(`${preferredQuoteBranchStorageKey}:${userId}`)
+      if (code) setBranchPreference({ userId, code })
+    } catch {
+      // Quote creation still works if browser storage is unavailable.
+    }
+  }, [userId])
+
+  const rememberQuoteBranch = (code: string) => {
+    if (!userId || !branchCodes.includes(code)) return
+    setBranchPreference({ userId, code })
+    try {
+      window.localStorage.setItem(`${preferredQuoteBranchStorageKey}:${userId}`, code)
+    } catch {
+      // Keep the selection for the current visit.
+    }
+  }
+
   useEffect(() => {
     if (!userId) return
     let active = true
@@ -1165,6 +1187,7 @@ export default function JobsQuotingList() {
   }
 
   const createQuoteItemFromDNumber = async () => {
+    if (!creationBranch) return
     const normalizedDNumber = createDNumberInput.trim().toUpperCase().replace(/\s+/g, '')
     if (!/^D[0-9]{6}$/.test(normalizedDNumber)) {
       setMessage('Enter a D number in the format D123456.')
@@ -1176,7 +1199,8 @@ export default function JobsQuotingList() {
     setMessage(`Creating quote report for ${normalizedDNumber}.`)
 
     try {
-      const result = await createJobQuotingItemFromExternalCraneDNumber(normalizedDNumber, creationBranch || undefined)
+      const result = await createJobQuotingItemFromExternalCraneDNumber(normalizedDNumber, creationBranch)
+      rememberQuoteBranch(creationBranch)
       setCurrentQuoteJobsFromItemIds([result.itemId])
       setCreateDNumberModalOpen(false)
       setCreateDNumberInput('')
@@ -1199,6 +1223,7 @@ export default function JobsQuotingList() {
 
     try {
       const result = await createBlankJobQuotingItem(creationBranch)
+      rememberQuoteBranch(creationBranch)
       setCurrentQuoteJobsFromItemIds([result.itemId])
       navigate(`/editable-inspection-report?jobsQuotingItemId=${encodeURIComponent(result.itemId)}`)
     } catch (error) {
@@ -1236,6 +1261,7 @@ export default function JobsQuotingList() {
 
     try {
       const result = await createInspectionQuoteItem(inspectionQuoteSelectedSectionIds, creationBranch)
+      rememberQuoteBranch(creationBranch)
       setCurrentQuoteJobsFromItemIds([result.itemId])
       setInspectionQuoteModalOpen(false)
       navigate(`/editable-inspection-report?jobsQuotingItemId=${encodeURIComponent(result.itemId)}`)
@@ -1480,7 +1506,7 @@ export default function JobsQuotingList() {
                     Quote branch
                     <select
                       value={creationBranch}
-                      onChange={(event) => setRequestedBranch(event.currentTarget.value)}
+                      onChange={(event) => rememberQuoteBranch(event.currentTarget.value)}
                       className="mt-1 w-full rounded-md border border-[#c7d1e2] bg-white px-2 py-2"
                     >
                       <option value="" disabled>{branchCodes.length ? 'Choose an assigned branch' : 'No branches assigned'}</option>
@@ -1501,7 +1527,7 @@ export default function JobsQuotingList() {
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !creationBranch}
                       onClick={openCreateDNumberModal}
                       className="rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -1702,7 +1728,7 @@ export default function JobsQuotingList() {
                 </button>
                 <button
                   type="submit"
-                  disabled={createDNumberSubmitting || !createDNumberInput.trim()}
+                  disabled={createDNumberSubmitting || !creationBranch || !createDNumberInput.trim()}
                   className="inline-flex min-w-[112px] items-center justify-center gap-2 rounded-md bg-[var(--deshazo-blue)] px-4 py-2 text-[13px] font-black text-white transition hover:bg-[var(--deshazo-blue-deep)] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {createDNumberSubmitting ? (

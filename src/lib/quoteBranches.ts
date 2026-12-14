@@ -7,7 +7,7 @@ export function withQuoteBranchHeader<T extends Record<string, string>>(
   branchCode: string | null,
 ): T {
   const branchLabel = (report.branch ?? '').replace(/^deshazo branch:\s*/i, '').trim()
-  if (!branchCode || (branchLabel && !/^-+$/.test(branchLabel))) return report
+  if (!branchCode || (branchLabel && !/^[–—-]+$/.test(branchLabel))) return report
 
   return { ...report, branch: `DESHAZO Branch: ${branchCode}` }
 }
