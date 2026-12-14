@@ -34,6 +34,7 @@ export type JobsQuotingItem = {
   id: string
   runId: string
   branchCode: string | null
+  userId: string | null
   uploadedByUserId: string | null
   editableDocumentId: string | null
   documentName: string
@@ -106,6 +107,7 @@ export type JobsQuotingItemRow = {
   id: string
   run_id: string
   branch_code?: string | null
+  user_id?: string | null
   uploaded_by_user_id?: string | null
   editable_document_id: string | null
   document_name: string
@@ -331,6 +333,7 @@ export function mapJobsQuotingItem(row: JobsQuotingItemRow): JobsQuotingItem {
     id: row.id,
     runId: row.run_id,
     branchCode: row.branch_code ?? null,
+    userId: row.user_id ?? null,
     uploadedByUserId: row.uploaded_by_user_id ?? null,
     editableDocumentId: row.editable_document_id,
     documentName: row.document_name,
@@ -427,6 +430,7 @@ export const jobsQuotingItemSelect = `
   id,
   run_id,
   branch_code,
+  user_id,
   uploaded_by_user_id,
   editable_document_id,
   document_name,
@@ -1028,7 +1032,6 @@ export class QuoteImportResponseUnavailable extends Error {}
 
 export async function createJobQuotingItemsFromExternalInspectionReports(
   jobNumbers: string[],
-  branchCode?: string,
 ): Promise<ExternalInspectionReportQuoteImportResult> {
   const normalizedJobNumbers = jobNumbers.map((jobNumber) => jobNumber.trim()).filter(Boolean)
   if (normalizedJobNumbers.length === 0) {
@@ -1048,7 +1051,7 @@ export async function createJobQuotingItemsFromExternalInspectionReports(
       'X-API-Key': deshazoExternalApiKey,
       'X-Supabase-Access-Token': accessToken,
     },
-    body: JSON.stringify({ jobNumbers: normalizedJobNumbers, branchCode }),
+    body: JSON.stringify({ jobNumbers: normalizedJobNumbers }),
   }, { jobNumbers: normalizedJobNumbers.join(',') }, false).catch((error: unknown) => {
     throw new QuoteImportResponseUnavailable('The import response could not be received.', { cause: error })
   })
@@ -1085,7 +1088,7 @@ export async function createJobQuotingItemsFromExternalInspectionReports(
   return result
 }
 
-export async function createJobQuotingItemFromExternalCraneDNumber(dNumber: string, branchCode?: string): Promise<ExternalCraneDNumberQuoteCreateResult> {
+export async function createJobQuotingItemFromExternalCraneDNumber(dNumber: string): Promise<ExternalCraneDNumberQuoteCreateResult> {
   const normalizedDNumber = dNumber.trim().toUpperCase().replace(/\s+/g, '')
   if (!/^D[0-9]{6}$/.test(normalizedDNumber)) {
     throw new Error('Enter a D number in the format D123456.')
@@ -1104,7 +1107,7 @@ export async function createJobQuotingItemFromExternalCraneDNumber(dNumber: stri
       'X-API-Key': deshazoExternalApiKey,
       'X-Supabase-Access-Token': accessToken,
     },
-    body: JSON.stringify({ dNumber: normalizedDNumber, branchCode }),
+    body: JSON.stringify({ dNumber: normalizedDNumber }),
   }, { dNumber: normalizedDNumber })
 
   const responseText = await response.text()

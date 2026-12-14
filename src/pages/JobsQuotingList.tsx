@@ -70,7 +70,7 @@ type JobsQuotingJobGroup = {
   modifiedAt: string
 }
 
-type QuoteJobListScope = 'current' | 'yours' | `branch:${string}`
+type QuoteJobListScope = 'current' | 'yours' | 'outside' | `branch:${string}`
 
 type CurrentQuoteJobsState = {
   jobNumbers: string[]
@@ -593,6 +593,7 @@ export default function JobsQuotingList() {
   const scopeTabs: { id: QuoteJobListScope; label: string }[] = [
     { id: 'current', label: 'Current' },
     { id: 'yours', label: 'Yours' },
+    { id: 'outside', label: 'Outside My Branches' },
     ...branchCodes.map((code) => ({ id: `branch:${code}` as const, label: `Branch ${code}` })),
   ]
   const currentQuoteJobNumberKeys = useMemo(
@@ -610,14 +611,17 @@ export default function JobsQuotingList() {
     })
   }, [currentQuoteItemIdSet, currentQuoteJobNumberKeys, items])
   const visibleItems = useMemo(() => {
-    const scopedItems = quoteJobListScope === 'current'
+    const scopedItems = quoteJobListScope === 'outside'
+      ? items.filter((item) => (item.userId ?? item.uploadedByUserId) === user?.id
+        && (!item.branchCode || (assignedBranchCodes && !assignedBranchCodes.includes(item.branchCode))))
+      : quoteJobListScope === 'current'
       ? currentQuoteItems
       : quoteJobListScope === 'yours'
         ? items.filter((item) => getItemUploaderId(item) === user?.id)
         : branchItems.filter((item) => !creatorFilter || getItemUploaderId(item) === creatorFilter)
 
     return sortItemsByNewest(scopedItems)
-  }, [branchItems, creatorFilter, currentQuoteItems, getItemUploaderId, items, quoteJobListScope, user?.id])
+  }, [assignedBranchCodes, branchItems, creatorFilter, currentQuoteItems, getItemUploaderId, items, quoteJobListScope, user?.id])
   const filteredItems = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase()
     if (!normalizedQuery) return visibleItems
@@ -1018,7 +1022,7 @@ export default function JobsQuotingList() {
       }
 
       setMessage('Loading quote items for the matching jobs.')
-      const result = await createJobQuotingItemsFromExternalInspectionReports(jobsToImport, creationBranch || undefined)
+      const result = await createJobQuotingItemsFromExternalInspectionReports(jobsToImport)
       const importedRows = result.results.filter((item) => (item.createdOrUpdated ?? 0) > 0 || (item.existingQuoteItems?.length ?? 0) > 0)
       const displayedJobNumbers = [...existingJobNumbers, ...importedRows.map((item) => item.jobNumber).filter((job): job is string => Boolean(job))]
       if (existingItems.length || importedRows.length) {
@@ -1187,7 +1191,6 @@ export default function JobsQuotingList() {
   }
 
   const createQuoteItemFromDNumber = async () => {
-    if (!creationBranch) return
     const normalizedDNumber = createDNumberInput.trim().toUpperCase().replace(/\s+/g, '')
     if (!/^D[0-9]{6}$/.test(normalizedDNumber)) {
       setMessage('Enter a D number in the format D123456.')
@@ -1199,8 +1202,7 @@ export default function JobsQuotingList() {
     setMessage(`Creating quote report for ${normalizedDNumber}.`)
 
     try {
-      const result = await createJobQuotingItemFromExternalCraneDNumber(normalizedDNumber, creationBranch)
-      rememberQuoteBranch(creationBranch)
+      const result = await createJobQuotingItemFromExternalCraneDNumber(normalizedDNumber)
       setCurrentQuoteJobsFromItemIds([result.itemId])
       setCreateDNumberModalOpen(false)
       setCreateDNumberInput('')
@@ -1503,7 +1505,7 @@ export default function JobsQuotingList() {
                 <div className="rounded-md border border-[#d3dbea] bg-[#f8fbff] p-2">
                   <div className="text-[12px] font-black uppercase text-[var(--deshazo-blue)]">Create New</div>
                   <label className="mt-2 block text-xs font-bold">
-                    Quote branch
+                    Branch for blank and inspection quotes
                     <select
                       value={creationBranch}
                       onChange={(event) => rememberQuoteBranch(event.currentTarget.value)}
@@ -1527,7 +1529,7 @@ export default function JobsQuotingList() {
                     </button>
                     <button
                       type="button"
-                      disabled={busy || !creationBranch}
+                      disabled={busy}
                       onClick={openCreateDNumberModal}
                       className="rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -1730,7 +1732,7 @@ export default function JobsQuotingList() {
                 </button>
                 <button
                   type="submit"
-                  disabled={createDNumberSubmitting || !creationBranch || !createDNumberInput.trim()}
+                  disabled={createDNumberSubmitting || !createDNumberInput.trim()}
                   className="inline-flex min-w-[112px] items-center justify-center gap-2 rounded-md bg-[var(--deshazo-blue)] px-4 py-2 text-[13px] font-black text-white transition hover:bg-[var(--deshazo-blue-deep)] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {createDNumberSubmitting ? (
@@ -1887,7 +1889,8 @@ export default function JobsQuotingList() {
                     <h2 className="text-[20px] font-black tracking-normal text-[var(--deshazo-text)]">
                       {quoteJobListScope === 'current'
                         ? 'Current Quote Jobs'
-                        : quoteJobListScope === 'yours' ? 'Your Quote Jobs' : `Branch ${activeBranch} Quote Jobs`}
+                        : quoteJobListScope === 'yours' ? 'Your Quote Jobs'
+                          : quoteJobListScope === 'outside' ? 'Outside My Branches' : `Branch ${activeBranch} Quote Jobs`}
                     </h2>
                     <div className="flex w-fit flex-wrap rounded-md border border-[#c7d1e2] bg-white p-0.5 shadow-[0_10px_28px_-24px_rgba(15,23,42,0.5)]">
                       {scopeTabs.map(({ id: scope, label }) => (
@@ -1928,7 +1931,9 @@ export default function JobsQuotingList() {
                   <p className="mt-1 text-[13px] font-semibold text-[#747b8a]">
                     {quoteJobListScope === 'current'
                       ? 'Only the job or upload you most recently imported in this session.'
-                      : quoteJobListScope === 'yours' ? 'Quotes you created, most recently changed first.' : 'Quotes linked to this branch.'}
+                      : quoteJobListScope === 'yours' ? 'Quotes you created, most recently changed first.'
+                        : quoteJobListScope === 'outside' ? 'Your quotes from other branches or with no identified branch.'
+                          : 'Quotes linked to this branch.'}
                   </p>
                 </div>
 
@@ -2092,6 +2097,11 @@ export default function JobsQuotingList() {
                               <span className="block whitespace-normal break-words text-sm font-black leading-snug text-[var(--deshazo-text)]">
                                 {getItemDNumberDisplay(item)}
                               </span>
+                              {quoteJobListScope === 'outside' && (
+                                <span className="text-xs text-[#4d5360]">
+                                  {item.branchCode ? `Branch ${item.branchCode}` : 'Branch unknown'}
+                                </span>
+                              )}
                             </td>
                             <td className="px-3 py-4 align-top">
                               <span className="inline-flex max-w-full items-center rounded-sm border border-[#c8d5ea] bg-[#e6efff] px-2.5 py-1 text-[12px] font-black leading-snug text-[var(--deshazo-blue)]">
