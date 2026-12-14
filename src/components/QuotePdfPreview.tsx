@@ -20,7 +20,7 @@ export default function QuotePdfPreview({ preview, onClose }: QuotePdfPreviewPro
   const viewport = useRef<HTMLDivElement>(null)
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const [page, setPage] = useState(0)
-  const [zoom, setZoom] = useState('page')
+  const [zoom, setZoom] = useState('1')
   const pageCount = preview.pages.length
 
   useEffect(() => {
