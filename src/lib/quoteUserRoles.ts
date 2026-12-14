@@ -43,6 +43,20 @@ export async function setQuoteUserBranches(userId: string, branches: string[]): 
   return data
 }
 
+export async function canSelfAssignQuoteBranches(): Promise<boolean> {
+  if (!supabase) return false
+  const { data, error } = await supabase.rpc('can_self_assign_deshazo_quote_branches')
+  if (error) throw new Error(error.message)
+  return data === true
+}
+
+export async function addOwnInitialQuoteBranches(branches: string[]): Promise<string[]> {
+  if (!supabase) throw new Error('The portal database is unavailable.')
+  const { data, error } = await supabase.rpc('add_own_initial_deshazo_quote_branches', { codes: branches })
+  if (error) throw new Error(error.message)
+  return data
+}
+
 export type BranchNotes = { frequent: string | null; periodic: string | null }
 
 export async function getQuoteBranchNotes(branch: string): Promise<BranchNotes | null> {

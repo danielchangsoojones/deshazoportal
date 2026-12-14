@@ -1555,9 +1555,11 @@ export default function JobsQuotingList() {
             tone="light"
             showAssignedBranches
             showQuoteUserRoles
+            promptForBranches={assignedBranchCodes?.length === 0}
             onAssignedBranchesUpdated={(branches) => {
               const codes = branches.map(normalizeQuoteBranchCode)
               setBranchMembership({ userId: user.id, codes })
+              void loadQuotingData(true)
               if (activeBranch && !codes.includes(activeBranch)) {
                 showQuoteJobScope('current')
               }
