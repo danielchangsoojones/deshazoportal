@@ -1,3 +1,4 @@
+import { withQuoteBranchHeader } from '../lib/quoteBranches'
 import { defaultInspectionBranchNotes } from '../lib/defaultInspectionBranchNotes'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -3126,7 +3127,7 @@ const hasExtractedRepairSectionItems = (item: JobsQuotingItem) =>
 const getEditableReportPayloadFromQuoteItem = (item: JobsQuotingItem): EditableInspectionReportPayload => {
   if (isBlankQuoteItem(item) && !hasSavedEditableReportPayload(item)) {
     return {
-      reportData: blankReport,
+      reportData: withQuoteBranchHeader(blankReport, item.branchCode),
       repairSections: [],
       costSections: defaultCostSections,
       blockVisibility: defaultBlockVisibility,
@@ -3170,7 +3171,7 @@ const getEditableReportPayloadFromQuoteItem = (item: JobsQuotingItem): EditableI
       && !repairSections.some((section) => Array.isArray(section.costSections) && section.costSections.length > 0)
 
     return {
-      reportData: addReportSummaryCraneContext(applyQuoteItemColumnIdentifiersToReport(item.reportData, item)),
+      reportData: addReportSummaryCraneContext(applyQuoteItemColumnIdentifiersToReport(withQuoteBranchHeader(item.reportData, item.branchCode), item)),
       repairSections: shouldMoveLegacyCostsIntoFirstRepair
         ? repairSectionsWithExtractedItems.map((section, index) =>
             index === 0 ? { ...section, costSections: legacyRepairCostSections } : section,
@@ -3191,7 +3192,7 @@ const getEditableReportPayloadFromQuoteItem = (item: JobsQuotingItem): EditableI
   }
 
   return {
-    reportData: addReportSummaryCraneContext(applyQuoteItemColumnIdentifiersToReport(buildReportFromJobsQuotingItem(item), item)),
+    reportData: addReportSummaryCraneContext(applyQuoteItemColumnIdentifiersToReport(withQuoteBranchHeader(buildReportFromJobsQuotingItem(item), item.branchCode), item)),
     repairSections: buildRepairSectionsFromJobsQuotingItem(item),
     costSections: defaultCostSections,
     blockVisibility: defaultBlockVisibility,

@@ -1,3 +1,4 @@
+import { withQuoteBranchHeader } from './quoteBranches'
 import { normalizeQuoteJobNumber, resolveQuoteJobNumber } from './quoteJobNumber'
 import { jobsQuotingItemSelect, mapJobsQuotingItem, type JobsQuotingItem, type JobsQuotingItemRow } from './jobsQuoting'
 import { supabase } from './supabase'
@@ -104,7 +105,7 @@ function mapQuoteItemToEditableInspectionReport(item: JobsQuotingItem): Editable
     jobsQuotingItemId: item.id,
     jobNumber: item.jobNumber || getReportJobNumber(item.reportData ?? {}),
     dNumber: item.dNumber,
-    reportData: item.reportData ?? {},
+    reportData: withQuoteBranchHeader(item.reportData ?? {}, item.branchCode),
     repairSections: item.repairSections ?? [],
     costSections: item.costSections ?? [],
     blockVisibility: item.blockVisibility ?? {},
