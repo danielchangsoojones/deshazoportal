@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import QuoteDefaultNotes from './QuoteDefaultNotes'
+import QuoteLaborSellRate from './QuoteLaborSellRate'
 import QuoteUsersAndRoles from './QuoteUsersAndRoles'
 import { getOwnQuoteRole, getQuoteUserBranches } from '../lib/quoteUserRoles'
 import {
@@ -64,6 +65,7 @@ export default function ProfileMenu({
   const [managerId, setManagerId] = useState<string | null>(null)
   const [userRolesOpen, setUserRolesOpen] = useState(false)
   const [defaultNotesOpen, setDefaultNotesOpen] = useState(false)
+  const [laborSellRateOpen, setLaborSellRateOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [profile, setProfile] = useState<UserProfile>(() => getDefaultUserProfile(user))
   const [draftProfile, setDraftProfile] = useState(() => ({
@@ -322,6 +324,15 @@ export default function ProfileMenu({
                 Default Notes
               </button>
             )}
+            {showQuoteUserRoles && managerId === user.id && !editing && (
+              <button
+                type="button"
+                onClick={() => setLaborSellRateOpen(true)}
+                className="w-full rounded-xl border border-[var(--deshazo-border)] bg-white px-4 py-2.5 text-sm font-black text-[var(--deshazo-blue)] hover:bg-[var(--deshazo-surface)]"
+              >
+                Default Labor Sell Rate
+              </button>
+            )}
             {profileMessage ? (
               <p className="rounded-xl border border-[var(--deshazo-border)] bg-[var(--deshazo-surface)] px-3 py-2 text-xs font-bold text-[rgba(21,24,33,0.72)]">
                 {profileMessage}
@@ -337,6 +348,7 @@ export default function ProfileMenu({
           </div>
         </div>
       )}
+      {laborSellRateOpen && managerId === user.id && <QuoteLaborSellRate onClose={() => setLaborSellRateOpen(false)} />}
       {defaultNotesOpen && managerId === user.id && <QuoteDefaultNotes onClose={() => setDefaultNotesOpen(false)} />}
       {userRolesOpen && managerId === user.id && (
         <QuoteUsersAndRoles currentUserId={user.id} onBranchesSaved={(branches) => {

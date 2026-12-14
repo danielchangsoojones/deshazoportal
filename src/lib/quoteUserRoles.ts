@@ -59,3 +59,16 @@ export async function setQuoteBranchNotes(branches: string[], notes: BranchNotes
   })
   if (error) throw new Error(error.message)
 }
+
+export async function getQuoteBranchLaborSellRate(branch: string): Promise<number | null> {
+  if (!supabase) throw new Error('The portal database is unavailable.')
+  const { data, error } = await supabase.rpc('get_deshazo_branch_labor_sell_rate', { code: branch })
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function setQuoteBranchLaborSellRate(branch: string, rate: number | null) {
+  if (!supabase) throw new Error('The portal database is unavailable.')
+  const { error } = await supabase.rpc('set_deshazo_branch_labor_sell_rate', { code: branch, rate })
+  if (error) throw new Error(error.message)
+}
