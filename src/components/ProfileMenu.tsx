@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { ProfileBranchPicker } from './ProfileBranchPicker'
 import QuoteDefaultNotes from './QuoteDefaultNotes'
@@ -70,6 +70,8 @@ export default function ProfileMenu({
   const [defaultNotesOpen, setDefaultNotesOpen] = useState(false)
   const [laborSellRateOpen, setLaborSellRateOpen] = useState(false)
   const [dismissedBranchPrompt, setDismissedBranchPrompt] = useState<string | null>(null)
+  const [branchEditorOpen, setBranchEditorOpen] = useState(false)
+  const branchEditorId = useId()
   const [draftBranches, setDraftBranches] = useState<string[] | null>(null)
   const [branchesSaving, setBranchesSaving] = useState(false)
   const [branchSaveError, setBranchSaveError] = useState('')
@@ -89,7 +91,7 @@ export default function ProfileMenu({
   const currentBranchLookup = branchLookup?.userId === user.id ? branchLookup : null
   const branches = currentBranchLookup?.branches ?? null
   const selectedBranches = draftBranches ?? branches ?? []
-  const showBranchEditor = showAssignedBranches && editing && canEditBranches && branches !== null
+  const showBranchEditor = showAssignedBranches && canEditBranches && branchEditorOpen
   const branchLoadFailed = currentBranchLookup !== null && branches === null
   const [profileSaving, setProfileSaving] = useState(false)
   const [profileMessage, setProfileMessage] = useState('')
@@ -219,6 +221,7 @@ export default function ProfileMenu({
       const saved = await setOwnQuoteBranches(selectedBranches)
       setBranchLookup({ userId: user.id, branches: saved })
       setDraftBranches(null)
+      setBranchEditorOpen(false)
       onAssignedBranchesUpdated?.(saved)
       setProfileMessage('Quoting branches saved.')
     } catch (error) {
@@ -235,8 +238,6 @@ export default function ProfileMenu({
       phone: profile.phone,
     })
     setProfileMessage('')
-    setDraftBranches(null)
-    setBranchSaveError('')
     setEditing(true)
   }
 
@@ -277,18 +278,18 @@ export default function ProfileMenu({
           className="fixed inset-0 m-auto w-[min(28rem,calc(100%-2rem))] rounded-2xl bg-white p-6 text-[var(--deshazo-text)] shadow-xl backdrop:bg-slate-900/50"
         >
           <h2 className="text-xl font-black">Add your quoting branches</h2>
-          <p className="mt-2 text-sm">Add your branches in Edit Profile to see their quotes.</p>
+          <p className="mt-2 text-sm">Choose your branches to see their quotes.</p>
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <button type="button" className="rounded-lg border border-[var(--deshazo-border)] px-3 py-2 text-sm font-bold"
               onClick={() => branchPrompt.current?.close()}>Later</button>
             <button type="button" className="rounded-lg bg-[var(--deshazo-blue)] px-3 py-2 text-sm font-bold text-white"
-              disabled={profileLoading}
               onClick={() => {
                 branchPrompt.current?.close()
                 setDismissedBranchPrompt(user.id)
                 setBranchLookup(null)
+                setEditing(false)
+                setBranchEditorOpen(true)
                 setOpen(true)
-                openEditor()
               }}>Add branches</button>
           </div>
         </dialog>
@@ -298,6 +299,7 @@ export default function ProfileMenu({
         onClick={() => {
           if (!open) {
             setBranchLookup(null)
+            setBranchEditorOpen(false)
             setDraftBranches(null)
             setBranchSaveError('')
           }
@@ -333,9 +335,40 @@ export default function ProfileMenu({
           </div>
 
           <div className="space-y-3 px-4 py-4 text-sm">
-            {showAssignedBranches && !showBranchEditor ? (
+            {showAssignedBranches && (!showBranchEditor || branches === null) && (
               <AssignedBranches branches={branches} loadFailed={branchLoadFailed} />
-            ) : null}
+            )}
+            {showAssignedBranches && canEditBranches && (
+              <button
+                type="button"
+                aria-expanded={showBranchEditor}
+                aria-controls={showBranchEditor ? branchEditorId : undefined}
+                disabled={branchesSaving}
+                onClick={() => {
+                  setBranchEditorOpen(!branchEditorOpen)
+                  setDraftBranches(null)
+                  setBranchSaveError('')
+                }}
+                className="w-full rounded-xl border border-[var(--deshazo-border)] bg-white px-4 py-2.5 text-sm font-black text-[var(--deshazo-blue)] hover:bg-[var(--deshazo-surface)] disabled:opacity-50"
+              >
+                Branches
+              </button>
+            )}
+            {showBranchEditor && (
+              <div id={branchEditorId} className="space-y-2">
+                {branches !== null && (
+                  <>
+                    <ProfileBranchPicker label="Quoting branches" value={selectedBranches} disabled={branchesSaving}
+                      onChange={setDraftBranches} />
+                    <button type="button" onClick={saveOwnBranches} disabled={branchesSaving || draftBranches === null || selectedBranches.length === 0}
+                      className="rounded-lg border border-[var(--deshazo-border)] px-3 py-2 font-bold text-[var(--deshazo-blue)] disabled:opacity-50">
+                      {branchesSaving ? 'Saving branches…' : 'Save branches'}
+                    </button>
+                    {branchSaveError && <p role="alert" className="text-red-700">{branchSaveError}</p>}
+                  </>
+                )}
+              </div>
+            )}
             {editing ? (
               <div className="space-y-3">
                 {[
@@ -356,17 +389,6 @@ export default function ProfileMenu({
                     />
                   </label>
                 ))}
-                {showBranchEditor && (
-                  <div className="space-y-2 border-t border-[var(--deshazo-border)] pt-3">
-                    <ProfileBranchPicker label="Quoting branches" value={selectedBranches} disabled={branchesSaving}
-                      onChange={setDraftBranches} />
-                    <button type="button" onClick={saveOwnBranches} disabled={branchesSaving || draftBranches === null || selectedBranches.length === 0}
-                      className="rounded-lg border border-[var(--deshazo-border)] px-3 py-2 font-bold text-[var(--deshazo-blue)] disabled:opacity-50">
-                      {branchesSaving ? 'Saving branches…' : 'Save branches'}
-                    </button>
-                    {branchSaveError && <p role="alert" className="text-red-700">{branchSaveError}</p>}
-                  </div>
-                )}
                 <div className="flex gap-2">
                   <button
                     type="button"
