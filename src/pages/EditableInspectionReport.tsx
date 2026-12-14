@@ -7288,25 +7288,11 @@ export default function EditableInspectionReport({
 
             {currentInspectionQuoteSettings ? (
               <section className="report-toolbar mb-5 w-[8.5in] max-w-full rounded-md border border-[#cfd6e5] bg-white shadow-[0_18px_48px_-34px_rgba(15,23,42,0.48)]">
-                <div className="flex flex-col justify-between gap-3 border-b border-[#d8deea] bg-[#f8fbff] px-4 py-3 sm:flex-row sm:items-center">
-                  <div>
-                    <h2 className="text-[17px] font-black text-[#1f2430]">Inspection Estimator</h2>
-                    <p className="mt-1 text-[12px] font-bold leading-tight text-[#747b8a]">
-                      Use the tabs like sheets. Units, visits, and sell rate update that section's Assets # of row.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="flex h-9 items-center overflow-hidden rounded-md border border-[#cfd6e5] bg-white text-[12px] font-black text-[#1f2430]">
-                      <span className="border-r border-[#d8deea] bg-[#f8fbff] px-2.5">Sell/hr</span>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={activeInspectionEstimatorSettings?.laborSellRate ?? currentInspectionQuoteSettings.laborSellRate}
-                        onChange={(event) => updateInspectionEstimatorSellRate(event.currentTarget.value)}
-                        className="h-full w-20 px-2 text-right outline-none"
-                      />
-                    </label>
-                  </div>
+                <div className="border-b border-[#d8deea] bg-[#f8fbff] px-4 py-3">
+                  <h2 className="text-[17px] font-black text-[#1f2430]">Inspection Estimator</h2>
+                  <p className="mt-1 text-[12px] font-bold leading-tight text-[#747b8a]">
+                    Use the tabs like sheets. Units, visits, and sell rate update that section's Assets # of row.
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-end gap-x-1.5 gap-y-2 border-b border-[#aab8d2] bg-[#edf3ff] px-3 pt-2">
@@ -7324,6 +7310,19 @@ export default function EditableInspectionReport({
                       {section.title}
                     </button>
                   ))}
+                </div>
+
+                <div className="flex border-b border-[#d8deea] px-4 py-2">
+                  <label className="flex h-9 items-center overflow-hidden rounded-md border border-[#cfd6e5] bg-white text-[12px] font-black text-[#1f2430]">
+                    <span className="border-r border-[#d8deea] bg-[#f8fbff] px-2.5">Sell/hr</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={activeInspectionEstimatorSettings?.laborSellRate ?? currentInspectionQuoteSettings.laborSellRate}
+                      onChange={(event) => updateInspectionEstimatorSellRate(event.currentTarget.value)}
+                      className="h-full w-20 px-2 text-right outline-none"
+                    />
+                  </label>
                 </div>
 
                 <div className="overflow-x-auto">
