@@ -4,7 +4,7 @@ import { ProfileBranchPicker } from './ProfileBranchPicker'
 import QuoteDefaultNotes from './QuoteDefaultNotes'
 import QuoteLaborSellRate from './QuoteLaborSellRate'
 import QuoteUsersAndRoles from './QuoteUsersAndRoles'
-import { addOwnInitialQuoteBranches, canSelfAssignQuoteBranches, getOwnQuoteRole, getQuoteUserBranches } from '../lib/quoteUserRoles'
+import { setOwnQuoteBranches, canSelfAssignQuoteBranches, getOwnQuoteRole, getQuoteUserBranches } from '../lib/quoteUserRoles'
 import {
   getCurrentUserProfile,
   getDefaultUserProfile,
@@ -70,13 +70,13 @@ export default function ProfileMenu({
   const [defaultNotesOpen, setDefaultNotesOpen] = useState(false)
   const [laborSellRateOpen, setLaborSellRateOpen] = useState(false)
   const [dismissedBranchPrompt, setDismissedBranchPrompt] = useState<string | null>(null)
-  const [draftBranches, setDraftBranches] = useState<string[]>([])
+  const [draftBranches, setDraftBranches] = useState<string[] | null>(null)
   const [branchesSaving, setBranchesSaving] = useState(false)
   const [branchSaveError, setBranchSaveError] = useState('')
   const branchPrompt = useRef<HTMLDialogElement>(null)
   const [eligibleBranchUserId, setEligibleBranchUserId] = useState<string | null>(null)
-  const canAddBranches = eligibleBranchUserId === user.id
-  const showBranchPrompt = canAddBranches && promptForBranches && dismissedBranchPrompt !== user.id && !open
+  const canEditBranches = eligibleBranchUserId === user.id
+  const showBranchPrompt = canEditBranches && promptForBranches && dismissedBranchPrompt !== user.id && !open
   const [editing, setEditing] = useState(false)
   const [profile, setProfile] = useState<UserProfile>(() => getDefaultUserProfile(user))
   const [draftProfile, setDraftProfile] = useState(() => ({
@@ -88,6 +88,8 @@ export default function ProfileMenu({
   const [branchLookup, setBranchLookup] = useState<{ userId: string; branches: string[] | null } | null>(null)
   const currentBranchLookup = branchLookup?.userId === user.id ? branchLookup : null
   const branches = currentBranchLookup?.branches ?? null
+  const selectedBranches = draftBranches ?? branches ?? []
+  const showBranchEditor = showAssignedBranches && editing && canEditBranches && branches !== null
   const branchLoadFailed = currentBranchLookup !== null && branches === null
   const [profileSaving, setProfileSaving] = useState(false)
   const [profileMessage, setProfileMessage] = useState('')
@@ -193,7 +195,7 @@ export default function ProfileMenu({
   }, [profileMessage])
 
   useEffect(() => {
-    if (!promptForBranches && (!open || branches?.length !== 0)) return
+    if (!promptForBranches && (!open || !showAssignedBranches)) return
     let active = true
     canSelfAssignQuoteBranches()
       .then((eligible) => {
@@ -203,20 +205,20 @@ export default function ProfileMenu({
         if (active) setEligibleBranchUserId(null)
       })
     return () => { active = false }
-  }, [branches?.length, open, promptForBranches, user.id])
+  }, [open, promptForBranches, showAssignedBranches, user.id])
 
   useEffect(() => {
     const dialog = branchPrompt.current
     if (showBranchPrompt && dialog && !dialog.open) dialog.showModal()
   }, [showBranchPrompt])
 
-  const saveInitialBranches = async () => {
+  const saveOwnBranches = async () => {
     setBranchesSaving(true)
     setBranchSaveError('')
     try {
-      const saved = await addOwnInitialQuoteBranches(draftBranches)
+      const saved = await setOwnQuoteBranches(selectedBranches)
       setBranchLookup({ userId: user.id, branches: saved })
-      setDraftBranches([])
+      setDraftBranches(null)
       onAssignedBranchesUpdated?.(saved)
       setProfileMessage('Quoting branches saved.')
     } catch (error) {
@@ -233,7 +235,7 @@ export default function ProfileMenu({
       phone: profile.phone,
     })
     setProfileMessage('')
-    setDraftBranches([])
+    setDraftBranches(null)
     setBranchSaveError('')
     setEditing(true)
   }
@@ -284,6 +286,7 @@ export default function ProfileMenu({
               onClick={() => {
                 branchPrompt.current?.close()
                 setDismissedBranchPrompt(user.id)
+                setBranchLookup(null)
                 setOpen(true)
                 openEditor()
               }}>Add branches</button>
@@ -292,7 +295,14 @@ export default function ProfileMenu({
       )}
       <button
         type="button"
-        onClick={() => setOpen((currentOpen) => !currentOpen)}
+        onClick={() => {
+          if (!open) {
+            setBranchLookup(null)
+            setDraftBranches(null)
+            setBranchSaveError('')
+          }
+          setOpen(!open)
+        }}
         className={`inline-flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-2 text-sm font-black shadow-[0_10px_24px_-18px_rgba(17,24,39,0.5)] transition ${buttonClassName}`}
         aria-expanded={open}
         aria-label="Open profile menu"
@@ -323,7 +333,7 @@ export default function ProfileMenu({
           </div>
 
           <div className="space-y-3 px-4 py-4 text-sm">
-            {showAssignedBranches && (!editing || !canAddBranches || branches?.length !== 0) ? (
+            {showAssignedBranches && !showBranchEditor ? (
               <AssignedBranches branches={branches} loadFailed={branchLoadFailed} />
             ) : null}
             {editing ? (
@@ -346,11 +356,11 @@ export default function ProfileMenu({
                     />
                   </label>
                 ))}
-                {showAssignedBranches && canAddBranches && branches?.length === 0 && (
+                {showBranchEditor && (
                   <div className="space-y-2 border-t border-[var(--deshazo-border)] pt-3">
-                    <ProfileBranchPicker label="Quoting branches" value={draftBranches} disabled={branchesSaving}
+                    <ProfileBranchPicker label="Quoting branches" value={selectedBranches} disabled={branchesSaving}
                       onChange={setDraftBranches} />
-                    <button type="button" onClick={saveInitialBranches} disabled={branchesSaving || draftBranches.length === 0}
+                    <button type="button" onClick={saveOwnBranches} disabled={branchesSaving || draftBranches === null || selectedBranches.length === 0}
                       className="rounded-lg border border-[var(--deshazo-border)] px-3 py-2 font-bold text-[var(--deshazo-blue)] disabled:opacity-50">
                       {branchesSaving ? 'Saving branches…' : 'Save branches'}
                     </button>

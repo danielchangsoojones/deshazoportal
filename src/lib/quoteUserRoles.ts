@@ -50,9 +50,9 @@ export async function canSelfAssignQuoteBranches(): Promise<boolean> {
   return data === true
 }
 
-export async function addOwnInitialQuoteBranches(branches: string[]): Promise<string[]> {
+export async function setOwnQuoteBranches(branches: string[]): Promise<string[]> {
   if (!supabase) throw new Error('The portal database is unavailable.')
-  const { data, error } = await supabase.rpc('add_own_initial_deshazo_quote_branches', { codes: branches })
+  const { data, error } = await supabase.rpc('set_own_deshazo_quote_branches', { codes: branches })
   if (error) throw new Error(error.message)
   return data
 }
