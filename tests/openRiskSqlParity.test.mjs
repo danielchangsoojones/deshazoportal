@@ -84,3 +84,21 @@ test('the public RPCs are callable by signed-in users only', () => {
   assert.ok(migration.includes('revoke all on schema open_risk_private from public, anon;'))
   assert.ok(migration.includes('revoke all on all functions in schema open_risk_private from public, anon, authenticated;'))
 })
+
+test('the latest schedule for each refresh job raises the 2-minute platform statement timeout', async () => {
+  // Migrations run in file-name order and cron.schedule with an existing name
+  // replaces the job, so the last migration that schedules a job wins.
+  const names = (await readdir(new URL('../supabase/migrations/', import.meta.url))).filter((name) => name.endsWith('.sql')).sort()
+  const latestCommand = new Map()
+  for (const name of names) {
+    const sql = await read(`../supabase/migrations/${name}`)
+    for (const match of sql.matchAll(/cron\.schedule\(\s*'([^']+open-risk[^']*)',\s*'[^']+',\s*\$\$([\s\S]*?)\$\$/g)) {
+      latestCommand.set(match[1], match[2])
+    }
+  }
+
+  assert.deepEqual([...latestCommand.keys()].sort(), ['full-refresh-deshazo-open-risk-summaries', 'refresh-deshazo-open-risk-summaries'])
+  for (const [job, command] of latestCommand) {
+    assert.match(command, /^set statement_timeout = '\d+min'; select open_risk_private\.refresh_asset_summaries\((true)?\)$/, job)
+  }
+})
