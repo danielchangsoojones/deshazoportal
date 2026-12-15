@@ -1030,6 +1030,20 @@ export async function syncJobsQuotingRun(runId: string): Promise<JobsQuotingRunD
 
 export class QuoteImportResponseUnavailable extends Error {}
 
+export async function reportQuotePrintRequest(title: string): Promise<void> {
+  const accessToken = await getAccessToken()
+  const response = await fetchDeshazoExternalApi('/api/external/jobs-quoting/report-print', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Supabase-Access-Token': accessToken,
+    },
+    body: JSON.stringify({ title }),
+    keepalive: true,
+  }, undefined, false)
+  if (!response.ok) throw new Error(`Report print alert failed with status ${response.status}.`)
+}
+
 export async function createJobQuotingItemsFromExternalInspectionReports(
   jobNumbers: string[],
 ): Promise<ExternalInspectionReportQuoteImportResult> {
