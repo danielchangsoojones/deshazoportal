@@ -142,6 +142,27 @@ export default function Dashboard() {
     })
   }, [customerPath, navigate])
 
+  // Open Risk Items and Asset Fleet are the slowest pages to open cold. Once the
+  // Dashboard is up, load their code and first screen of data in the
+  // background, so following either card paints from cache.
+  useEffect(() => {
+    if (!user) return
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void import('./AssetFleetAssets')
+      void import('./AssetFleet')
+      void import('../lib/deshazoOpenRiskSupabase')
+        .then(({ prefetchOpenRiskViews }) => {
+          if (!cancelled) prefetchOpenRiskViews(user.id, selectedCustomer)
+        })
+        .catch(() => undefined)
+    }, 0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [user, selectedCustomer])
+
   const handleSignOut = async () => {
     if (supabase) await supabase.auth.signOut()
     navigate(customerPath('/login'))

@@ -254,8 +254,9 @@ create index if not exists deshazo_external_work_orders_job_no_idx
 create index if not exists deshazo_external_work_orders_customer_location_idx
   on public.deshazo_external_work_orders (customer_location_id);
 
-create index if not exists deshazo_external_report_cranes_work_order_idx
-  on public.deshazo_external_report_cranes (work_order_id, crane_index);
+-- deshazo_external_report_cranes_work_order_idx was dropped as a duplicate of the
+-- unique (work_order_id, crane_index) constraint index; see
+-- migrations/20261215150100_drop_duplicate_report_indexes.sql.
 
 -- Customer scoping for crane rows. These already exist in production; they are
 -- recorded here so the repo matches the live schema. The (customer, contact_code)

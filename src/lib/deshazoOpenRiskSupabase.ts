@@ -4,15 +4,36 @@ import type {
   AssetInfoAnalytics,
   AssetIssue,
   AssetsServicedAnalytics,
-  AssetsPageAnalytics,
   AssetUnit,
   RecurringIssue,
 } from './portalApi'
 import { getCustomerLocationLookup, getLocationOptionFromLabel, normalizeLocationValue } from './portalLocations'
 import { applyWabashReportingLocationLabel } from './wabashReportingOverrides'
+import {
+  fetchAllPages,
+  fetchAssetFleetLocations,
+  fetchOpenRiskPage,
+  formatInspectionDate,
+  isMissingRelationError,
+  isTimeoutError,
+  measureLoad,
+  openRiskPageSize,
+  sortAreaOptions,
+  type OpenRiskPageResult,
+  type OpenRiskRpcClient,
+} from './openRiskData'
+import { openRiskCache } from './sessionCache'
 
-const pageSize = 24
+const pageSize = openRiskPageSize
 const cacheTtlMs = 5 * 60 * 1000
+// Rows per request when the legacy loader reads the summary view. Each request
+// re-runs the whole view, so fewer, larger pages are much faster. 1000 is the
+// Supabase API's default row cap, which other loaders here already rely on.
+const summaryViewPageSize = 1000
+
+// Set once the precomputed-summary RPCs are found to be missing, so later calls
+// in this session go straight to the legacy loader.
+let summaryRpcDeployed = true
 const recurringWindowMs = 365 * 24 * 60 * 60 * 1000
 
 type WorkOrderRow = {
@@ -230,10 +251,7 @@ function normalizeKey(value?: string | null) {
 }
 
 function formatDateLabel(value?: string | null) {
-  if (!value) return undefined
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return value
-  return parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  return formatInspectionDate(value)
 }
 
 function getDateTime(value?: string | null) {
@@ -345,6 +363,9 @@ function buildAssetName(dNumber: string, description?: string | null) {
   return cleanDescription ? `${dNumber} ${cleanDescription}` : dNumber
 }
 
+// Used only by the Asset Info recurring-issues lookup, which still falls back to
+// the tables on a timeout. The Open Risk / Asset Fleet loader no longer does:
+// see loadDataset().
 function isMissingViewError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error)
   return /does not exist|schema cache|Could not find|PGRST202|PGRST205|permission denied for view|function|statement timeout|canceling statement|57014/i.test(message)
@@ -570,13 +591,21 @@ async function loadDatasetFromTables(customer: string): Promise<OpenRiskDataset>
 }
 
 async function loadDatasetFromSummaryView(customer: string): Promise<OpenRiskDataset> {
-  const locationLookup = await getCustomerLocationLookup(customer)
-  const rows = await fetchAll<AssetSummaryViewRow>(
-    'deshazo_open_risk_asset_summaries',
-    'unit_id,unit_name,warehouse_location,interior_location,inspection_date,safety_issue_count,monitor_issue_count,total_issue_count',
-    (query) => query.eq('customer', customer),
-    100,
-  )
+  const client = requireSupabase()
+  // The location lookup and the view rows don't depend on each other.
+  const [locationLookup, rows] = await Promise.all([
+    getCustomerLocationLookup(customer),
+    fetchAllPages<AssetSummaryViewRow>(
+      (from, to) => client
+        .from('deshazo_open_risk_asset_summaries')
+        .select('unit_id,unit_name,warehouse_location,interior_location,inspection_date,safety_issue_count,monitor_issue_count,total_issue_count')
+        .eq('customer', customer)
+        .order('unit_id', { ascending: true })
+        .range(from, to),
+      summaryViewPageSize,
+      'deshazo_open_risk_asset_summaries',
+    ),
+  ])
 
   let totalSafetyIssues = 0
   let totalMonitorIssues = 0
@@ -641,10 +670,16 @@ async function loadDataset(customer?: string) {
     try {
       cachedDataset = await loadDatasetFromSummaryView(selectedCustomer)
     } catch (error) {
-      if (!isMissingViewError(error)) {
+      if (isTimeoutError(error)) {
+        // A cold cache can push the view past the API timeout; a second try is
+        // usually warm. Don't fall back to the per-table loader on a timeout:
+        // it makes hundreds of requests and is far slower than the view.
+        cachedDataset = await loadDatasetFromSummaryView(selectedCustomer)
+      } else if (isMissingRelationError(error)) {
+        cachedDataset = await loadDatasetFromTables(selectedCustomer)
+      } else {
         throw error
       }
-      cachedDataset = await loadDatasetFromTables(selectedCustomer)
     }
     cachedDatasetCustomer = selectedCustomer
     pendingDataset = null
@@ -659,16 +694,29 @@ async function loadDataset(customer?: string) {
   return pendingDataset
 }
 
-export async function getSupabaseOpenRiskAssets(
-  locations: string[] = [],
-  currentPage = 0,
-  customer?: string,
-  areas: string[] = [],
-): Promise<AssetsPageAnalytics> {
+function getRpcClient() {
+  return requireSupabase() as unknown as OpenRiskRpcClient
+}
+
+function filterDatasetAssets(dataset: OpenRiskDataset, locations: string[], areas: string[]) {
+  return dataset.assets.filter((asset) => matchesLocations(asset.unit, locations) && matchesAreas(asset.unit, areas))
+}
+
+async function getLegacyOpenRiskAssets(
+  locations: string[],
+  currentPage: number,
+  customer: string,
+  areas: string[],
+): Promise<OpenRiskPageResult> {
   const dataset = await loadDataset(customer)
-  const filteredAssets = dataset.assets.filter((asset) => matchesLocations(asset.unit, locations) && matchesAreas(asset.unit, areas))
+  const filteredAssets = filterDatasetAssets(dataset, locations, areas)
   const pageStart = Math.max(0, currentPage) * pageSize
   const pageAssets = filteredAssets.slice(pageStart, pageStart + pageSize)
+  const areaOptions = sortAreaOptions(
+    dataset.assets
+      .filter((asset) => matchesLocations(asset.unit, locations))
+      .map((asset) => asset.unit.interior_location),
+  )
 
   return {
     unit_array: pageAssets.map((asset) => asset.unit),
@@ -677,12 +725,43 @@ export async function getSupabaseOpenRiskAssets(
     total_monitor_issues: filteredAssets.reduce((sum, asset) => sum + asset.unit.monitor_issue_count, 0),
     total_pages: Math.max(1, Math.ceil(filteredAssets.length / pageSize)),
     current_page: currentPage,
+    area_options: areaOptions,
+    refreshed_at: null,
   }
 }
 
-export async function getSupabaseAssetFleetServiced(customer?: string): Promise<AssetsServicedAnalytics> {
-  const dataset = await loadDataset(customer)
-  const locationLookup = await getCustomerLocationLookup(customer)
+/**
+ * One page of Open Risk / Asset Fleet cards, with totals and the area filter
+ * options for the selected locations. Served by the precomputed
+ * get_open_risk_assets_page RPC; falls back to the legacy whole-dataset loader
+ * until that RPC is deployed and populated.
+ */
+export async function getSupabaseOpenRiskAssets(
+  locations: string[] = [],
+  currentPage = 0,
+  customer?: string,
+  areas: string[] = [],
+  signal?: AbortSignal,
+): Promise<OpenRiskPageResult> {
+  const selectedCustomer = resolveSelectedCustomer(customer)
+  return measureLoad('assets-page', async () => {
+    if (summaryRpcDeployed) {
+      const outcome = await fetchOpenRiskPage(getRpcClient(), {
+        customer: selectedCustomer,
+        locations,
+        areas,
+        page: currentPage,
+        signal,
+      })
+      if (outcome.status === 'ok') return outcome.value
+      if (outcome.reason === 'not-deployed') summaryRpcDeployed = false
+    }
+    return getLegacyOpenRiskAssets(locations, currentPage, selectedCustomer, areas)
+  })
+}
+
+async function getLegacyAssetFleetServiced(customer: string): Promise<AssetsServicedAnalytics> {
+  const [dataset, locationLookup] = await Promise.all([loadDataset(customer), getCustomerLocationLookup(customer)])
   const assetsByLocation = new Map<string, AssetRecord[]>()
   const locationLabelsByValue = new Map<string, string>()
 
@@ -736,22 +815,62 @@ export async function getSupabaseAssetFleetServiced(customer?: string): Promise<
   }
 }
 
+/** Per-location asset counts for the Asset Fleet page. */
+export async function getSupabaseAssetFleetServiced(customer?: string, signal?: AbortSignal): Promise<AssetsServicedAnalytics> {
+  const selectedCustomer = resolveSelectedCustomer(customer)
+  return measureLoad('fleet-locations', async () => {
+    if (summaryRpcDeployed) {
+      const outcome = await fetchAssetFleetLocations(getRpcClient(), { customer: selectedCustomer, signal })
+      if (outcome.status === 'ok') return outcome.value
+      if (outcome.reason === 'not-deployed') summaryRpcDeployed = false
+    }
+    return getLegacyAssetFleetServiced(selectedCustomer)
+  })
+}
+
 export async function getSupabaseAssetFleetAssets(
   locations: string[] = [],
   currentPage = 0,
   customer?: string,
   areas: string[] = [],
-): Promise<AssetsPageAnalytics> {
-  return getSupabaseOpenRiskAssets(locations, currentPage, customer, areas)
+  signal?: AbortSignal,
+): Promise<OpenRiskPageResult> {
+  return getSupabaseOpenRiskAssets(locations, currentPage, customer, areas, signal)
 }
 
-export async function getSupabaseAssetAreaOptions(locations: string[] = [], customer?: string): Promise<string[]> {
-  const dataset = await loadDataset(customer)
-  return [...new Set(dataset.assets
-    .filter((asset) => matchesLocations(asset.unit, locations))
-    .map((asset) => normalizeText(asset.unit.interior_location))
-    .filter(Boolean))]
-    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' }))
+/**
+ * Cache keys shared by the pages and the Dashboard prefetch. `page` is the
+ * 1-based page number shown in the URL. Every input to the fetch is part of
+ * the key, including the user, so one user's cached data is never shown to another.
+ */
+export function openRiskPageCacheKey(
+  userId: string,
+  customer: string | undefined,
+  locations: readonly string[],
+  areas: readonly string[],
+  page: number,
+) {
+  return JSON.stringify(['open-risk-page', userId, resolveSelectedCustomer(customer), [...locations], [...areas], page])
+}
+
+export function assetFleetCacheKey(userId: string, customer: string | undefined) {
+  return JSON.stringify(['asset-fleet', userId, resolveSelectedCustomer(customer)])
+}
+
+/**
+ * Warms the cache for the first screen of Open Risk Items and Asset Fleet, so
+ * opening either from the Dashboard paints immediately. Errors are ignored:
+ * the page loads normally if a prefetch failed.
+ */
+export function prefetchOpenRiskViews(userId: string, customer?: string) {
+  const tasks: Array<[string, () => Promise<unknown>]> = [
+    [openRiskPageCacheKey(userId, customer, [], [], 1), () => getSupabaseOpenRiskAssets([], 0, customer, [])],
+    [assetFleetCacheKey(userId, customer), () => getSupabaseAssetFleetServiced(customer)],
+  ]
+  for (const [key, load] of tasks) {
+    if (openRiskCache.get(key)?.fresh) continue
+    load().then((value) => openRiskCache.set(key, value)).catch(() => undefined)
+  }
 }
 
 export async function getSupabaseOpenRiskAssetInfo(unitId: string, customer?: string): Promise<AssetInfoAnalytics> {

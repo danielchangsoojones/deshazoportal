@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase, isConfigured, getCurrentSupabaseUser } from '../lib/supabase'
 import { usePortalMenu } from '../lib/usePortalMenu'
@@ -10,7 +10,10 @@ import {
   type AssetUnit,
   type AssetsPageAnalytics,
 } from '../lib/portalApi'
-import { getSupabaseAssetAreaOptions, getSupabaseAssetFleetAssets, getSupabaseOpenRiskAssets } from '../lib/deshazoOpenRiskSupabase'
+import { getSupabaseOpenRiskAssets, openRiskPageCacheKey } from '../lib/deshazoOpenRiskSupabase'
+import type { OpenRiskPageResult } from '../lib/openRiskData'
+import { openRiskCache } from '../lib/sessionCache'
+import { useCachedResource } from '../lib/useCachedResource'
 import { useCustomerPath, useSelectedCustomer } from '../lib/customerRouting'
 import type { User } from '@supabase/supabase-js'
 
@@ -136,6 +139,23 @@ function AssetUnitCard({ unit, currentView }: { unit: AssetUnit; currentView: 'o
   )
 }
 
+const parseList = (value: string | null) =>
+  value ? value.split(',').map((item) => item.trim()).filter(Boolean) : []
+
+const parsePage = (value: string | null) => {
+  const page = Number(value || '1')
+  return Number.isFinite(page) && page > 0 ? Math.floor(page) : 1
+}
+
+// Label for a location filter that is not in the customer's location list
+// (for example one reached from an Asset Fleet card): "moreno_valley_ca" -> "Moreno Valley, CA".
+const labelFromLocationValue = (value: string) => {
+  const parts = value.split('_').filter(Boolean)
+  const state = parts.length > 1 && parts[parts.length - 1].length === 2 ? parts.pop()!.toUpperCase() : ''
+  const city = parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(' ')
+  return state ? `${city}, ${state}` : city
+}
+
 export default function AssetFleetAssets() {
   const [user, setUser] = useState<User | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -143,15 +163,9 @@ export default function AssetFleetAssets() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [locationOptions, setLocationOptions] = useState<PortalLocationOption[]>([])
   const [locationsLoading, setLocationsLoading] = useState(true)
-  const [selectedLocations, setSelectedLocations] = useState<string[]>([])
+  const [locationsError, setLocationsError] = useState('')
   const [locationMenuOpen, setLocationMenuOpen] = useState(false)
-  const [areaOptions, setAreaOptions] = useState<string[]>([])
-  const [selectedAreas, setSelectedAreas] = useState<string[]>([])
   const [areaMenuOpen, setAreaMenuOpen] = useState(false)
-  const [currentPage, setCurrentPage] = useState(1)
-  const [assetsPage, setAssetsPage] = useState<AssetsPageAnalytics>(defaultAssetsPage)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const navigate = useNavigate()
   const selectedCustomer = useSelectedCustomer()
   const customerPath = useCustomerPath()
@@ -162,40 +176,28 @@ export default function AssetFleetAssets() {
     currentView === 'open-risk' ? 'Open Risk Items' : 'Asset Fleet',
   )
 
-  useEffect(() => {
-    const initialLocations = searchParams.get('locations')
-    const parsedLocations = initialLocations
-      ? initialLocations.split(',').map((value) => value.trim()).filter(Boolean)
-      : []
-    const initialPage = Number(searchParams.get('page') || '1')
+  // The filters live in the URL. They are derived here instead of copied into
+  // state, so a URL change triggers exactly one load.
+  const locationsParam = searchParams.get('locations')
+  const areasParam = searchParams.get('areas')
+  const selectedLocations = useMemo(() => parseList(locationsParam), [locationsParam])
+  const selectedAreas = useMemo(() => parseList(areasParam), [areasParam])
+  const currentPage = parsePage(searchParams.get('page'))
 
-    setSelectedLocations(parsedLocations)
-    const initialAreas = searchParams.get('areas')
-    setSelectedAreas(initialAreas ? initialAreas.split(',').map((value) => value.trim()).filter(Boolean) : [])
-    setCurrentPage(Number.isFinite(initialPage) && initialPage > 0 ? initialPage : 1)
-  }, [searchParams])
-
-  useEffect(() => {
-    let cancelled = false
-    getSupabaseAssetAreaOptions(selectedLocations, selectedCustomer).then((options) => {
-      if (cancelled) return
-      setAreaOptions(options)
-      setSelectedAreas((current) => {
-        const nextAreas = current.filter((area) => options.includes(area))
-        if (nextAreas.length !== current.length) {
-          const nextParams = new URLSearchParams(searchParams)
-          if (nextAreas.length > 0) nextParams.set('areas', nextAreas.join(','))
-          else nextParams.delete('areas')
-          nextParams.delete('page')
-          setSearchParams(nextParams, { replace: true })
-        }
-        return nextAreas
-      })
-    }).catch((err: unknown) => {
-      if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to load areas.')
-    })
-    return () => { cancelled = true }
-  }, [selectedLocations, selectedCustomer, searchParams, setSearchParams])
+  const pageKey = user
+    ? openRiskPageCacheKey(user.id, selectedCustomer, selectedLocations, selectedAreas, currentPage)
+    : null
+  const loadPage = useCallback(
+    (signal: AbortSignal) =>
+      getSupabaseOpenRiskAssets(selectedLocations, currentPage - 1, selectedCustomer, selectedAreas, signal),
+    [selectedLocations, currentPage, selectedCustomer, selectedAreas],
+  )
+  const { data: pageData, dataKey, error: loadError } = useCachedResource<OpenRiskPageResult>(pageKey, loadPage, openRiskCache)
+  const isCurrent = pageData !== null && dataKey === pageKey
+  const showSkeleton = !isCurrent && !loadError
+  const assetsPage: AssetsPageAnalytics = isCurrent ? pageData : defaultAssetsPage
+  const areaOptions = isCurrent ? pageData.area_options : []
+  const error = loadError || locationsError
 
   useEffect(() => {
     if (!isConfigured || !supabase) {
@@ -221,17 +223,13 @@ export default function AssetFleetAssets() {
     async function loadLocations() {
       try {
         setLocationsLoading(true)
+        setLocationsError('')
         const nextLocations = await getCustomerLocationOptions(selectedCustomer)
-        if (cancelled) return
-        setLocationOptions(nextLocations)
-        setSelectedLocations((current) =>
-          current.filter((locationValue) => nextLocations.some((location) => location.value === locationValue)),
-        )
+        if (!cancelled) setLocationOptions(nextLocations)
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Unable to load customer locations.')
+          setLocationsError(err instanceof Error ? err.message : 'Unable to load customer locations.')
           setLocationOptions([])
-          setSelectedLocations([])
         }
       } finally {
         if (!cancelled) setLocationsLoading(false)
@@ -244,47 +242,26 @@ export default function AssetFleetAssets() {
     }
   }, [selectedCustomer])
 
+  // Once the current page has loaded: drop area filters that no longer exist
+  // for the selected locations, and move past-the-end page numbers to the last page.
   useEffect(() => {
-    if (authLoading || !user) {
+    if (!isCurrent) return
+    const next = new URLSearchParams(searchParams)
+    const validAreas = selectedAreas.filter((area) => pageData.area_options.includes(area))
+    const lastPage = Math.max(1, pageData.total_pages ?? 1)
+
+    if (validAreas.length !== selectedAreas.length) {
+      if (validAreas.length > 0) next.set('areas', validAreas.join(','))
+      else next.delete('areas')
+      next.delete('page')
+    } else if (currentPage > lastPage) {
+      if (lastPage > 1) next.set('page', String(lastPage))
+      else next.delete('page')
+    } else {
       return
     }
-
-    const controller = new AbortController()
-
-    const loadAssets = async () => {
-      try {
-        setLoading(true)
-        setError('')
-        const data = currentView === 'open-risk'
-          ? await getSupabaseOpenRiskAssets(selectedLocations, currentPage - 1, selectedCustomer, selectedAreas)
-          : await getSupabaseAssetFleetAssets(selectedLocations, currentPage - 1, selectedCustomer, selectedAreas)
-        // The data loader may finish after the user has changed page or filters.
-        // Ignore that stale response so it cannot replace the page they requested.
-        if (controller.signal.aborted) return
-        const lastPage = Math.max(1, data.total_pages ?? 1)
-        if (currentPage > lastPage) {
-          const nextParams = new URLSearchParams(searchParams)
-          if (lastPage > 1) nextParams.set('page', String(lastPage))
-          else nextParams.delete('page')
-          setSearchParams(nextParams, { replace: true })
-          return
-        }
-        setAssetsPage(data)
-      } catch (err) {
-        if (controller.signal.aborted) return
-        setError(err instanceof Error ? err.message : 'Unable to load asset details.')
-        setAssetsPage(defaultAssetsPage)
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false)
-        }
-      }
-    }
-
-    loadAssets()
-
-    return () => controller.abort()
-  }, [selectedLocations, selectedAreas, currentPage, currentView, authLoading, user, selectedCustomer, searchParams, setSearchParams])
+    setSearchParams(next, { replace: true })
+  }, [isCurrent, pageData, searchParams, selectedAreas, currentPage, setSearchParams])
 
   const handleSignOut = async () => {
     if (supabase) await supabase.auth.signOut()
@@ -326,7 +303,9 @@ export default function AssetFleetAssets() {
     assetsPage.unit_array.reduce((sum, unit) => sum + unit.monitor_issue_count, 0)
   const totalPages = Math.max(1, Math.ceil(totalAssetsCount / pageSize))
   const visiblePages = buildVisiblePages(currentPage, totalPages)
-  const selectedLocationLabels = locationOptions.filter((option) => selectedLocations.includes(option.value))
+  const selectedLocationLabels = selectedLocations.map((value) =>
+    locationOptions.find((option) => option.value === value) ?? { value, label: labelFromLocationValue(value) },
+  )
 
   const syncFilters = (locations: string[], areas: string[], page: number) => {
     const next = new URLSearchParams()
@@ -643,7 +622,7 @@ export default function AssetFleetAssets() {
                 </div>
               </div>
 
-              {loading ? (
+              {showSkeleton ? (
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                   {Array.from({ length: 24 }).map((_, index) => (
                     <div

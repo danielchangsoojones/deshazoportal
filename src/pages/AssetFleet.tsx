@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase, isConfigured, getCurrentSupabaseUser } from '../lib/supabase'
 import { usePortalMenu } from '../lib/usePortalMenu'
@@ -6,7 +6,9 @@ import { useDeveloperMenuItems } from '../lib/useDeveloperMenuItems'
 import { DeveloperBadge } from '../components/DeveloperBadge'
 import DNumberSearchBar from '../components/DNumberSearchBar'
 import { type AssetsServicedAnalytics, type ServicedAsset } from '../lib/portalApi'
-import { getSupabaseAssetFleetServiced } from '../lib/deshazoOpenRiskSupabase'
+import { assetFleetCacheKey, getSupabaseAssetFleetServiced } from '../lib/deshazoOpenRiskSupabase'
+import { openRiskCache } from '../lib/sessionCache'
+import { useCachedResource } from '../lib/useCachedResource'
 import { getCustomerDisplayName, useCustomerPath, useSelectedCustomer } from '../lib/customerRouting'
 import type { User } from '@supabase/supabase-js'
 
@@ -95,12 +97,19 @@ export default function AssetFleet() {
   const [user, setUser] = useState<User | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const { menuOpen, setMenuOpen } = usePortalMenu(false)
-  const [assetSummary, setAssetSummary] = useState<AssetsServicedAnalytics>(defaultAssetsSummary)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const navigate = useNavigate()
   const selectedCustomer = useSelectedCustomer()
   const customerPath = useCustomerPath()
+
+  const summaryKey = user ? assetFleetCacheKey(user.id, selectedCustomer) : null
+  const loadSummary = useCallback(
+    (signal: AbortSignal) => getSupabaseAssetFleetServiced(selectedCustomer, signal),
+    [selectedCustomer],
+  )
+  const { data, dataKey, error } = useCachedResource<AssetsServicedAnalytics>(summaryKey, loadSummary, openRiskCache)
+  const isCurrent = data !== null && dataKey === summaryKey
+  const loading = !isCurrent && !error
+  const assetSummary = isCurrent ? data : defaultAssetsSummary
 
   const activeMenuItems = useDeveloperMenuItems(menuItems, 'Asset Fleet')
 
@@ -121,30 +130,6 @@ export default function AssetFleet() {
       setAuthLoading(false)
     })
   }, [customerPath, navigate])
-
-  useEffect(() => {
-    const controller = new AbortController()
-
-    const loadAssets = async () => {
-      try {
-        setLoading(true)
-        setError('')
-        const data = await getSupabaseAssetFleetServiced(selectedCustomer)
-        setAssetSummary(data)
-      } catch (err) {
-        if (controller.signal.aborted) return
-        setError(err instanceof Error ? err.message : 'Unable to load asset fleet data.')
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false)
-        }
-      }
-    }
-
-    loadAssets()
-
-    return () => controller.abort()
-  }, [selectedCustomer])
 
   const handleSignOut = async () => {
     if (supabase) await supabase.auth.signOut()
