@@ -593,8 +593,8 @@ export default function JobsQuotingList() {
   const scopeTabs: { id: QuoteJobListScope; label: string }[] = [
     { id: 'current', label: 'Current' },
     { id: 'yours', label: 'Yours' },
-    { id: 'outside', label: 'Outside My Branches' },
     ...branchCodes.map((code) => ({ id: `branch:${code}` as const, label: `Branch ${code}` })),
+    { id: 'outside', label: 'Outside My Branches' },
   ]
   const currentQuoteJobNumberKeys = useMemo(
     () => new Set(currentQuoteJobNumbers.flatMap(getJobNumberMatchKeys)),
