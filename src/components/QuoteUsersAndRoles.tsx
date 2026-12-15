@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { useParams } from 'react-router-dom'
 import { ProfileBranchPicker } from './ProfileBranchPicker'
 import { getQuoteUserBranches, setQuoteUserBranches, listQuoteUsers, setQuoteUserRole, type QuotePortalUser, type QuoteUserRole } from '../lib/quoteUserRoles'
 
@@ -11,7 +12,10 @@ export default function QuoteUsersAndRoles({ currentUserId, onBranchesSaved, onC
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
+  const { customer } = useParams()
+  const isDeshazoPortal = !customer || customer.toLowerCase() === 'deshazo'
   const [users, setUsers] = useState<QuotePortalUser[] | null>(null)
+  const [showAllUsers, setShowAllUsers] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [saveError, setSaveError] = useState('')
   const [savingId, setSavingId] = useState<string | null>(null)
@@ -19,6 +23,9 @@ export default function QuoteUsersAndRoles({ currentUserId, onBranchesSaved, onC
   const [branchEditor, setBranchEditor] = useState<{ id: string; branches: string[] | null } | null>(null)
   const [copyStatus, setCopyStatus] = useState('')
   const signupUrl = new URL('/quotelogin', window.location.origin).href
+  const visibleUsers = isDeshazoPortal && !showAllUsers
+    ? users?.filter((user) => user.email?.trim().toLowerCase().endsWith('@deshazo.com')) ?? []
+    : users ?? []
 
   useEffect(() => {
     const element = dialog.current
@@ -96,9 +103,16 @@ export default function QuoteUsersAndRoles({ currentUserId, onBranchesSaved, onC
       </header>
       <div className="space-y-4 px-5 py-4">
         {!loadError && users !== null && (
-          <button type="button" className={buttonStyle} aria-expanded={showSignupLink} onClick={() => setShowSignupLink((shown) => !shown)}>
-            Add User
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={buttonStyle} aria-expanded={showSignupLink} onClick={() => setShowSignupLink((shown) => !shown)}>
+              Add User
+            </button>
+            {isDeshazoPortal && (
+              <button type="button" className={buttonStyle} onClick={() => setShowAllUsers((shown) => !shown)}>
+                {showAllUsers ? 'Show DeShazo users only' : 'See all'}
+              </button>
+            )}
+          </div>
         )}
         {showSignupLink && (
           <div className="space-y-2 rounded-xl bg-[var(--deshazo-surface)] p-3">
@@ -110,9 +124,13 @@ export default function QuoteUsersAndRoles({ currentUserId, onBranchesSaved, onC
             <p role="status" className="text-sm">{copyStatus}</p>
           </div>
         )}
-        {loadError ? <p role="alert" className="text-sm text-red-700">{loadError}</p> : !users ? <p role="status">Loading users…</p> : (
+        {loadError ? <p role="alert" className="text-sm text-red-700">{loadError}</p> : !users ? <p role="status">Loading users…</p> : visibleUsers.length === 0 ? (
+          <p role="status" className="text-sm">
+            {isDeshazoPortal && !showAllUsers ? 'No users with a @deshazo.com email.' : 'No users found.'}
+          </p>
+        ) : (
           <ul className="divide-y divide-[var(--deshazo-border)]">
-            {users.map((user) => (
+            {visibleUsers.map((user) => (
               <li key={user.id} className="space-y-3 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 break-words text-sm">
