@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { reportQuotePrintRequest } from '../lib/jobsQuoting'
+import { reportQuotePdfDownloadRequest } from '../lib/jobsQuoting'
 
 export type QuotePdfPreviewData = {
   url: string
@@ -22,8 +22,6 @@ export default function QuotePdfPreview({ preview, onClose }: QuotePdfPreviewPro
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   const [page, setPage] = useState(0)
   const [zoom, setZoom] = useState('1')
-  const [printing, setPrinting] = useState(false)
-  const [printError, setPrintError] = useState('')
   const pageCount = preview.pages.length
 
   useEffect(() => {
@@ -37,58 +35,6 @@ export default function QuotePdfPreview({ preview, onClose }: QuotePdfPreviewPro
     observer.observe(stage)
     return () => observer.disconnect()
   }, [])
-
-  const printReport = async () => {
-    setPrinting(true)
-    setPrintError('')
-    const frame = document.createElement('iframe')
-    frame.title = 'Printable report'
-    frame.style.cssText = 'position:fixed;width:0;height:0;border:0'
-    document.body.appendChild(frame)
-
-    try {
-      const printWindow = frame.contentWindow
-      const printDocument = frame.contentDocument
-      if (!printWindow || !printDocument) throw new Error('Print frame is unavailable.')
-
-      printDocument.title = preview.title
-      const style = printDocument.createElement('style')
-      style.textContent = `
-        @page { size: letter portrait; margin: 0; }
-        body { margin: 0; }
-        section { position: relative; width: 8.5in; height: 11in; overflow: hidden; }
-        section + section { break-before: page; }
-        img { position: absolute; display: block; height: auto; }
-      `
-      printDocument.head.appendChild(style)
-
-      const images = preview.pages.map((source) => {
-        const page = printDocument.createElement('section')
-        const image = printDocument.createElement('img')
-        Object.assign(image.style, preview.placement)
-        image.src = source
-        page.appendChild(image)
-        printDocument.body.appendChild(page)
-        return image
-      })
-      await Promise.all(images.map((image) => image.decode()))
-
-      printWindow.addEventListener('afterprint', () => frame.remove(), { once: true })
-      // Keep the frame alive for browsers whose print dialog opens asynchronously.
-      window.setTimeout(() => frame.remove(), 300_000)
-      printWindow.focus()
-      printWindow.print()
-      void reportQuotePrintRequest(preview.title).catch((error: unknown) => {
-        console.warn('Could not record the report print request.', error)
-      })
-    } catch (error) {
-      frame.remove()
-      setPrintError('Could not open the print dialog. You can download the PDF and print it from your PDF viewer.')
-      console.warn('Could not print the report.', error)
-    } finally {
-      setPrinting(false)
-    }
-  }
 
   const scrollToPage = (index: number) => {
     viewport.current?.querySelectorAll<HTMLElement>('[data-pdf-page]')[index]?.scrollIntoView({ block: 'start', behavior: 'smooth' })
@@ -137,17 +83,14 @@ export default function QuotePdfPreview({ preview, onClose }: QuotePdfPreviewPro
             <h2 id="quote-pdf-title" className="text-base font-bold leading-tight sm:text-lg" style={{ color: 'inherit' }}>Quote PDF preview</h2>
             <p className="mt-1 truncate text-xs text-[#d2dced]" title={preview.title}>{preview.title}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => void printReport()}
-            disabled={printing}
-            className={controlClass}
-          >
-            {printing ? 'Preparing…' : 'Print'}
-          </button>
           <a
             href={preview.url}
             download={preview.filename}
+            onClick={() => {
+              void reportQuotePdfDownloadRequest(preview.title).catch((error: unknown) => {
+                console.warn('Could not record the report PDF download request.', error)
+              })
+            }}
             className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-[#f5b400] px-3.5 text-sm font-bold text-[#172234] hover:bg-[#ffca34] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4">
@@ -164,7 +107,6 @@ export default function QuotePdfPreview({ preview, onClose }: QuotePdfPreviewPro
             <span aria-hidden="true">×</span>
           </button>
         </header>
-        {printError && <p role="alert" className="px-4 py-2 text-sm text-red-800">{printError}</p>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2.5 sm:px-5">
           <div className="flex items-center gap-2">
             <button type="button" aria-label="Previous page" className={controlClass} disabled={page === 0} onClick={() => scrollToPage(page - 1)}>

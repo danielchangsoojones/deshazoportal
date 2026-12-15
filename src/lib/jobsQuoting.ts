@@ -1030,7 +1030,7 @@ export async function syncJobsQuotingRun(runId: string): Promise<JobsQuotingRunD
 
 export class QuoteImportResponseUnavailable extends Error {}
 
-export async function reportQuotePrintRequest(title: string): Promise<void> {
+export async function reportQuotePdfDownloadRequest(title: string): Promise<void> {
   const accessToken = await getAccessToken()
   const response = await fetchDeshazoExternalApi('/api/external/jobs-quoting/report-print', {
     method: 'POST',
@@ -1041,7 +1041,7 @@ export async function reportQuotePrintRequest(title: string): Promise<void> {
     body: JSON.stringify({ title }),
     keepalive: true,
   }, undefined, false)
-  if (!response.ok) throw new Error(`Report print alert failed with status ${response.status}.`)
+  if (!response.ok) throw new Error(`Report PDF download alert failed with status ${response.status}.`)
 }
 
 export async function createJobQuotingItemsFromExternalInspectionReports(
