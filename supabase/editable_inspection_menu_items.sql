@@ -195,17 +195,12 @@ create or replace function public.current_user_branches()
 returns text[]
 language sql
 stable
-set search_path = public
+set search_path = ''
 as $$
-  select coalesce(
-    (
-      select user_tags.deshazo_branches
-      from public.user_tags
-      where user_tags.user_id = (select auth.uid())
-      limit 1
-    ),
-    '{}'::text[]
-  );
+  select case
+    when (select auth.uid()) is null then '{}'::text[]
+    else public.get_deshazo_quote_branches((select auth.uid()))
+  end;
 $$;
 
 create or replace function public.set_editable_inspection_menu_items_updated_at()
@@ -225,19 +220,12 @@ create or replace function private.set_editable_inspection_menu_item_branches()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 begin
   if cardinality(coalesce(new.branches, '{}'::text[])) = 0 then
-    select coalesce(user_tags.deshazo_branches, '{}'::text[])
-      into new.branches
-    from public.user_tags
-    where user_tags.user_id = new.user_id
-    limit 1;
-
-    new.branches := coalesce(new.branches, '{}'::text[]);
+    new.branches := private.deshazo_branches_for_user(new.user_id);
   end if;
-
   return new;
 end;
 $$;
@@ -263,7 +251,9 @@ alter table public.editable_inspection_menu_items enable row level security;
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on table public.editable_inspection_menu_items to authenticated;
 grant select on table public.user_tags to authenticated;
+revoke execute on function public.current_user_branches() from public, anon;
 grant execute on function public.current_user_branches() to authenticated;
+revoke execute on function private.set_editable_inspection_menu_item_branches() from public, anon, authenticated;
 
 drop policy if exists "Authenticated users can read their inspection menu items"
   on public.editable_inspection_menu_items;

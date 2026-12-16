@@ -1010,8 +1010,6 @@ const isBlankQuoteItem = (item: JobsQuotingItem) => {
 
 const isDNumberOnlyQuoteItem = (item: JobsQuotingItem) => {
   if (isBlankQuoteItem(item)) return true
-  if (item.deshazoExternalInspectionReportWorkOrderId) return false
-
   const splitType = getNormalizedQuoteSplitType(item.splitType)
   if (splitType.includes('d_number') && !splitType.includes('inspection_report')) return true
 
@@ -1038,12 +1036,16 @@ const upsertOriginalInspectionReportJobNumberInScope = (scopeOfWork: string, ite
 
 const applyQuoteItemColumnIdentifiersToReport = (reportData: ReportData, item: JobsQuotingItem) => {
   const shouldSuppressJobNumber = isDNumberOnlyQuoteItem(item)
+  const originalJobNumber = shouldSuppressJobNumber ? getOriginalInspectionReportJobNumber(item) : ''
+  const savedJobNumber = originalJobNumber && removeReportValueLabel(reportData.jobNumber) === originalJobNumber
+    ? blankReport.jobNumber
+    : reportData.jobNumber
 
   return {
     ...reportData,
     summary: item.dNumber ? replaceReportSummaryDNumber(reportData.summary, item.dNumber) : reportData.summary,
     jobNumber: shouldSuppressJobNumber
-      ? blankReport.jobNumber
+      ? savedJobNumber
       : item.jobNumber ? ensureJobNumberPrefix(item.jobNumber) : reportData.jobNumber,
     type: item.jobType || reportData.type,
     scopeOfWork: shouldSuppressJobNumber
@@ -2870,71 +2872,6 @@ const getInspectionQuoteLineItemField = (lineItem: RepairLineItem): keyof Inspec
   return null
 }
 
-const buildInspectionQuoteCostSections = (
-  settings: InspectionQuoteSettings,
-  currentSections: CostSection[],
-): CostSection[] => {
-  return settings.selectedSections.map((section) => {
-    const sectionEstimator = getInspectionQuoteSectionEstimator(settings, section)
-    const estimatorAssets = getInspectionEstimatorTotalAssets(sectionEstimator)
-    const estimatorSellTotal = getInspectionEstimatorLaborSell(sectionEstimator)
-    const assets = estimatorAssets > 0 ? String(estimatorAssets) : getInspectionQuotePricingValue(settings, section, 'assets')
-    const assetUnitPrice = estimatorSellTotal > 0
-      ? (estimatorAssets > 0 ? estimatorSellTotal / estimatorAssets : estimatorSellTotal).toFixed(2)
-      : '0.00'
-
-    const sectionId = `inspection-${section.id}`
-    const deletedTemplateFields = currentSections.find((currentSection) => currentSection.id === sectionId)?.deletedTemplateFields
-    const definitions = getActiveQuoteTemplateLines(getInspectionQuoteSectionLineDefinitions(), deletedTemplateFields)
-
-    return {
-      id: sectionId,
-      title: section.title,
-      deletedTemplateFields,
-      lineItems: definitions.map((definition) => {
-        if (definition.field === 'assets') {
-          return createInspectionQuoteLineItem(`${section.id}-assets`, definition.label, assetUnitPrice, assets)
-        }
-
-        const value = definition.field === 'rental'
-          ? getInspectionQuotePricingValue(settings, section, 'rental') || getInspectionQuotePricingValue(settings, section, 'rentals')
-          : getInspectionQuotePricingValue(settings, section, definition.field)
-
-        return createInspectionQuoteLineItem(`${section.id}-${definition.field}`, definition.label, value, definition.quantity ?? '1')
-      }),
-    }
-  })
-}
-
-const getInspectionQuoteManualPricingFromCostSections = (
-  sections: CostSection[],
-  selectedSections: InspectionQuoteTemplateSection[],
-) => selectedSections.reduce<Record<string, InspectionQuoteManualSectionPricing>>((pricing, section) => {
-  const getValue = (field: keyof InspectionQuoteManualSectionPricing) => {
-    const groupedCostSection = sections.find((candidate) => candidate.id === `inspection-${section.id}`)
-    const groupedLineItem = groupedCostSection?.lineItems.find((candidate) => candidate.id === `${section.id}-${field}`)
-    const legacyCostSection = sections.find((candidate) => candidate.id === `inspection-${section.id}-${field}`)
-    const lineItem = groupedLineItem ?? legacyCostSection?.lineItems[0]
-    if (!lineItem) return field === 'assets' ? '0' : '0.00'
-    return field === 'assets' ? lineItem.quantity : lineItem.customerPrice ?? '0.00'
-  }
-
-  return {
-    ...pricing,
-    [section.id]: {
-      assets: getValue('assets'),
-      parts: getValue('parts'),
-      travelTime: getValue('travelTime'),
-      foodLodging: getValue('foodLodging'),
-      labor: getValue('labor'),
-      rental: getValue('rental') || getValue('rentals'),
-      rentals: getValue('rentals'),
-      belowHookRigging: getValue('belowHookRigging'),
-      freight: getValue('freight'),
-    },
-  }
-}, {})
-
 const shouldPromoteRepairLineItemToDescription = (lineItem: RepairLineItem) =>
   Boolean(lineItem.description?.trim())
   && !shouldClearPlaceholderDescription(lineItem.description)
@@ -3150,7 +3087,7 @@ const getEditableReportPayloadFromQuoteItem = (item: JobsQuotingItem): EditableI
     const repairSectionVisibility = item.pageLayoutVisibility.repairSectionVisibility
     const repairSectionsWithExtractedItems = mergeMissingExtractedRepairSections(
       repairSections,
-      hasExtractedRepairSectionItems(item) ? buildRepairSectionsFromJobsQuotingItem(item) : [],
+      !isDNumberOnlyQuoteItem(item) && hasExtractedRepairSectionItems(item) ? buildRepairSectionsFromJobsQuotingItem(item) : [],
       repairSectionVisibility,
     )
     const legacyRepairCostSections = (item.costSections as CostSection[]).filter(isRepairScopedCostSection)
@@ -4246,7 +4183,7 @@ export default function EditableInspectionReport({
   )
   const grandTotalProfit = invoiceTotal - grandTotalInternalCost
   const grandTotalMargin = getUnitMargin(grandTotalInternalCost, invoiceTotal)
-  const linkedInspectionReportUrl = currentJobsQuotingItem
+  const linkedInspectionReportUrl = currentJobsQuotingItem && !isDNumberOnlyQuoteItem(currentJobsQuotingItem)
     ? getOriginalInspectionReportUrl(currentJobsQuotingItem)
     : ''
   const [quoteInspectionPdf, setQuoteInspectionPdf] = useState<{ itemId: string; url: string } | null>(null)
@@ -5080,19 +5017,6 @@ export default function EditableInspectionReport({
   }, [currentJobsQuotingItem, linkedInspectionReportUrl])
 
   const updateField = (id: string, value: string) => {
-    if (id === 'scopeOfWork' && currentInspectionQuoteSettings && value !== currentInspectionQuoteSettings.generatedScopeOfWork) {
-      setEquipmentRentalSettings((currentSettings) => {
-        const inspectionQuote = getInspectionQuoteSettings(currentSettings)
-        if (!inspectionQuote || inspectionQuote.manualQuoteEdits) return currentSettings
-        const nextSettings = {
-          ...currentSettings,
-          inspectionQuote: { ...inspectionQuote, manualQuoteEdits: true },
-        }
-        window.localStorage.setItem(equipmentRentalSettingsStorageKey, JSON.stringify(nextSettings))
-        return nextSettings
-      })
-    }
-
     setReport((currentReport) => {
       const nextReport = syncReportSummaryCraneContext(
         currentReport,
@@ -5157,63 +5081,37 @@ export default function EditableInspectionReport({
     })
   }
 
-  const markInspectionQuoteManualPricingEdit = () => {
-    if (!currentInspectionQuoteSettings) return
+  const applyInspectionEstimatorSettings = (nextInspectionQuote: InspectionQuoteSettings) => {
+    if (!activeInspectionEstimatorSection) return
 
-    setEquipmentRentalSettings((currentSettings) => {
-      const inspectionQuote = getInspectionQuoteSettings(currentSettings)
-      if (!inspectionQuote || inspectionQuote.manualQuoteEdits) return currentSettings
-      return saveEquipmentRentalSettings({
-        ...currentSettings,
-        inspectionQuote: { ...inspectionQuote, manualQuoteEdits: true },
-      })
-    })
-  }
+    const estimator = getInspectionQuoteSectionEstimator(nextInspectionQuote, activeInspectionEstimatorSection)
+    const assets = getInspectionEstimatorTotalAssets(estimator)
+    const sellTotal = getInspectionEstimatorLaborSell(estimator)
+    const customerPrice = (assets > 0 ? sellTotal / assets : 0).toFixed(2)
+    const sectionId = `inspection-${activeInspectionEstimatorSection.id}`
 
-  const applyInspectionQuoteGeneratedContent = (nextInspectionQuote: InspectionQuoteSettings) => {
-    const nextSettings = {
-      ...nextInspectionQuote,
-      manualPricing: nextInspectionQuote.manualQuoteEdits
-        ? {
-            ...nextInspectionQuote.manualPricing,
-            ...getInspectionQuoteManualPricingFromCostSections(costSections, nextInspectionQuote.selectedSections),
-          }
-        : nextInspectionQuote.manualPricing,
-    }
-    const nextScopeOfWork = nextSettings.generatedScopeOfWork
-    if (
-      currentInspectionQuoteSettings?.manualQuoteEdits &&
-      !window.confirm('This quote has manual edits. Update generated scope and pricing from the estimator anyway?')
-    ) {
-      return false
-    }
+    setCostSections((currentSections) =>
+      saveCostSections(currentSections.map((section) => {
+        if (section.id !== sectionId) return section
 
-    setReport((currentReport) => {
-      const nextReport = syncReportSummaryCraneContext(
-        currentReport,
-        { ...currentReport, scopeOfWork: nextScopeOfWork },
-        'scopeOfWork',
-      )
-      window.localStorage.setItem(storageKey, JSON.stringify(nextReport))
-      return nextReport
-    })
-    const nextCostSections = buildInspectionQuoteCostSections(nextSettings, costSections)
-    setCostSections(saveCostSections(nextCostSections))
-    setEstimateCostSectionVisibility((currentVisibility) => {
-      const nextVisibility = {
-        ...currentVisibility,
-        ...getEstimateCostSectionVisibilityFromSections(nextCostSections),
-      }
-      window.localStorage.setItem(estimateCostSectionVisibilityStorageKey, JSON.stringify(nextVisibility))
-      return nextVisibility
-    })
-    setEquipmentRentalSettings((currentSettings) =>
-      saveEquipmentRentalSettings({
-        ...currentSettings,
-        inspectionQuote: { ...nextSettings, manualQuoteEdits: false },
-      }),
+        const lineItems = normalizeInspectionQuoteSectionLineItems(section, activeInspectionEstimatorSection, nextInspectionQuote)
+        const assetLine = lineItems.find((item) => getInspectionQuoteLineItemField(item) === 'assets')
+        if (!assetLine) return section
+
+        return {
+          ...section,
+          lineItems: updateQuoteCostLine(section, assetLine, (item) => ({
+            ...item,
+            quantity: String(assets),
+            customerPrice,
+            margin: getUnitMargin(getInternalUnitCost(item), parseMoney(customerPrice)).toFixed(2),
+          }), 'assets'),
+        }
+      })),
     )
-    return true
+    setEquipmentRentalSettings((currentSettings) =>
+      saveEquipmentRentalSettings({ ...currentSettings, inspectionQuote: nextInspectionQuote }),
+    )
   }
 
   const updateInspectionEstimatorRow = (rowId: string, field: 'units' | 'visits', value: string) => {
@@ -5226,7 +5124,7 @@ export default function EditableInspectionReport({
       ...activeInspectionEstimatorSettings,
       estimatorRows: nextEstimatorRows,
     }
-    applyInspectionQuoteGeneratedContent({
+    applyInspectionEstimatorSettings({
       ...currentInspectionQuoteSettings,
       estimatorRows: activeInspectionEstimatorSection.id === currentInspectionQuoteSettings.selectedSections[0]?.id
         ? nextEstimatorRows
@@ -5246,7 +5144,7 @@ export default function EditableInspectionReport({
       laborSellRate: parseMoney(value),
     }
 
-    applyInspectionQuoteGeneratedContent({
+    applyInspectionEstimatorSettings({
       ...currentInspectionQuoteSettings,
       laborSellRate: activeInspectionEstimatorSection.id === currentInspectionQuoteSettings.selectedSections[0]?.id
         ? nextSectionEstimator.laborSellRate
@@ -5827,18 +5725,7 @@ export default function EditableInspectionReport({
     )
   }
 
-  const confirmInspectionQuotePricingManualEdit = () => {
-    if (!currentInspectionQuoteSettings) return true
-    if (currentInspectionQuoteSettings.manualQuoteEdits) return true
-    if (!window.confirm('This pricing is generated from the inspection estimator. Edit this price manually?')) return false
-
-    markInspectionQuoteManualPricingEdit()
-    return true
-  }
-
   const addCostLineItem = (sectionId: string) => {
-    if (!confirmInspectionQuotePricingManualEdit()) return
-
     setCostSections((currentSections) =>
       saveCostSections(
         currentSections.map((section) =>
@@ -5857,8 +5744,6 @@ export default function EditableInspectionReport({
   }
 
   const updateCostSectionTitle = (sectionId: string, value: string) => {
-    if (!confirmInspectionQuotePricingManualEdit()) return
-
     setCostSections((currentSections) =>
       saveCostSections(
         currentSections.map((section) => (section.id === sectionId ? { ...section, title: value } : section)),
@@ -5923,16 +5808,6 @@ export default function EditableInspectionReport({
     field: 'description' | 'internalCost' | 'quantity' | 'customerPrice' | 'rate' | 'margin',
     value: string,
   ) => {
-    if (currentInspectionQuoteSettings) {
-      if (
-        !currentInspectionQuoteSettings.manualQuoteEdits &&
-        !window.confirm('This pricing is generated from the inspection estimator. Edit this price manually?')
-      ) {
-        return false
-      }
-      markInspectionQuoteManualPricingEdit()
-    }
-
     setCostSections((currentSections) =>
       saveCostSections(
         currentSections.map((section) => {
@@ -5976,8 +5851,6 @@ export default function EditableInspectionReport({
   }
 
   const addMenuItemToCostSection = (sectionId: string, item: MenuItem) => {
-    if (!confirmInspectionQuotePricingManualEdit()) return
-
     addMenuItemToRecentlyUsed(item)
     warnIfDecayedMenuItem(item)
     setCostSections((currentSections) =>
@@ -5998,8 +5871,6 @@ export default function EditableInspectionReport({
   }
 
   const removeCostLineItem = (sectionId: string, lineItem: RepairLineItem) => {
-    if (!confirmInspectionQuotePricingManualEdit()) return
-
     setCostSections((currentSections) =>
       saveCostSections(
         currentSections.map((section) => {

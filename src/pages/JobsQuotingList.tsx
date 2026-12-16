@@ -28,7 +28,6 @@ import { normalizeQuoteBranchCode } from '../lib/quoteBranches'
 import { getCurrentUserTag, getUserDisplayNames } from '../lib/userTags'
 
 const activeStatuses = new Set(['uploading', 'pending', 'processing', 'needs_review'])
-const preferredQuoteBranchStorageKey = 'deshazo-preferred-quote-branch'
 const currentQuoteJobsStorageKey = 'deshazo-jobs-quoting-current-jobs'
 const quoteImportRecoveryDelaysMs = [0, 2000, 3000, 5000, 7500, 10000, 15000, 15000]
 const runGroupWindowMs = 10 * 60 * 1000
@@ -531,14 +530,14 @@ export default function JobsQuotingList() {
   const [itemsLoading, setItemsLoading] = useState(false)
   const [quoteJobListScope, setQuoteJobListScope] = useState<QuoteJobListScope>('current')
   const [branchMembership, setBranchMembership] = useState<{ userId: string; codes: string[] | null } | null>(null)
-  const [branchPreference, setBranchPreference] = useState<{ userId: string; code: string } | null>(null)
+  const [selectedCreationBranch, setSelectedCreationBranch] = useState('')
   const [creatorFilter, setCreatorFilter] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [createDNumberModalOpen, setCreateDNumberModalOpen] = useState(false)
-  const [inspectionQuoteModalOpen, setInspectionQuoteModalOpen] = useState(false)
-  const [inspectionQuoteSelectedSectionIds, setInspectionQuoteSelectedSectionIds] = useState<string[]>(['periodic-inspections'])
+  const [quoteCreationModal, setQuoteCreationModal] = useState<'blank' | 'inspection' | null>(null)
+  const [inspectionQuoteSelectedSectionIds, setInspectionQuoteSelectedSectionIds] = useState<string[]>([])
   const [existingImportedJobModal, setExistingImportedJobModal] = useState<ExistingImportedJobModal | null>(null)
   const [openItemSettingsId, setOpenItemSettingsId] = useState<string | null>(null)
   const [openJobSettingsId, setOpenJobSettingsId] = useState<string | null>(null)
@@ -587,9 +586,9 @@ export default function JobsQuotingList() {
     [activeBranch, hasActiveBranchMembership, items],
   )
   const branchCreatorIds = [...new Set(branchItems.map(getItemUploaderId).filter((id): id is string => id !== null))]
-  const requestedBranch = branchPreference && branchPreference.userId === user?.id ? branchPreference.code : ''
-  const creationBranch = branchCodes.includes(requestedBranch) ? requestedBranch : hasActiveBranchMembership
-    ? activeBranch : branchCodes.length === 1 ? branchCodes[0] : ''
+  const isInspectionQuoteCreation = quoteCreationModal === 'inspection'
+  const quoteCreationSubmitting = createBlankSubmitting || createInspectionQuoteSubmitting
+  const creationBranch = branchCodes.includes(selectedCreationBranch) ? selectedCreationBranch : ''
   const scopeTabs: { id: QuoteJobListScope; label: string }[] = [
     { id: 'current', label: 'Current' },
     { id: 'yours', label: 'Yours' },
@@ -811,26 +810,6 @@ export default function JobsQuotingList() {
   }, [user])
 
   const userId = user?.id
-  useEffect(() => {
-    if (!userId) return
-    try {
-      const code = window.localStorage.getItem(`${preferredQuoteBranchStorageKey}:${userId}`)
-      if (code) setBranchPreference({ userId, code })
-    } catch {
-      // Quote creation still works if browser storage is unavailable.
-    }
-  }, [userId])
-
-  const rememberQuoteBranch = (code: string) => {
-    if (!userId || !branchCodes.includes(code)) return
-    setBranchPreference({ userId, code })
-    try {
-      window.localStorage.setItem(`${preferredQuoteBranchStorageKey}:${userId}`, code)
-    } catch {
-      // Keep the selection for the current visit.
-    }
-  }
-
   useEffect(() => {
     if (!userId) return
     let active = true
@@ -1225,7 +1204,7 @@ export default function JobsQuotingList() {
 
     try {
       const result = await createBlankJobQuotingItem(creationBranch)
-      rememberQuoteBranch(creationBranch)
+      setQuoteCreationModal(null)
       setCurrentQuoteJobsFromItemIds([result.itemId])
       navigate(`/editable-inspection-report?jobsQuotingItemId=${encodeURIComponent(result.itemId)}`)
     } catch (error) {
@@ -1237,9 +1216,11 @@ export default function JobsQuotingList() {
     }
   }
 
-  const openInspectionQuoteModal = () => {
+  const openQuoteCreationModal = (kind: 'blank' | 'inspection') => {
     setCreateMenuOpen(false)
-    setInspectionQuoteModalOpen(true)
+    setSelectedCreationBranch('')
+    setInspectionQuoteSelectedSectionIds([])
+    setQuoteCreationModal(kind)
     setMessage('')
   }
 
@@ -1263,9 +1244,8 @@ export default function JobsQuotingList() {
 
     try {
       const result = await createInspectionQuoteItem(inspectionQuoteSelectedSectionIds, creationBranch)
-      rememberQuoteBranch(creationBranch)
       setCurrentQuoteJobsFromItemIds([result.itemId])
-      setInspectionQuoteModalOpen(false)
+      setQuoteCreationModal(null)
       navigate(`/editable-inspection-report?jobsQuotingItemId=${encodeURIComponent(result.itemId)}`)
     } catch (error) {
       setMessage(getFriendlyImportErrorMessage(error))
@@ -1504,22 +1484,11 @@ export default function JobsQuotingList() {
                 </form>
                 <div className="rounded-md border border-[#d3dbea] bg-[#f8fbff] p-2">
                   <div className="text-[12px] font-black uppercase text-[var(--deshazo-blue)]">Create New</div>
-                  <label className="mt-2 block text-xs font-bold">
-                    Branch for blank and inspection quotes
-                    <select
-                      value={creationBranch}
-                      onChange={(event) => rememberQuoteBranch(event.currentTarget.value)}
-                      className="mt-1 w-full rounded-md border border-[#c7d1e2] bg-white px-2 py-2"
-                    >
-                      <option value="" disabled>{branchCodes.length ? 'Choose an assigned branch' : 'No branches assigned'}</option>
-                      {branchCodes.map((code) => <option key={code} value={code}>Branch {code}</option>)}
-                    </select>
-                  </label>
                   <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
                     <button
                       type="button"
-                      disabled={busy || !creationBranch}
-                      onClick={createBlankQuoteItem}
+                      disabled={busy}
+                      onClick={() => openQuoteCreationModal('blank')}
                       className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {createBlankSubmitting ? (
@@ -1537,8 +1506,8 @@ export default function JobsQuotingList() {
                     </button>
                     <button
                       type="button"
-                      disabled={busy || !creationBranch}
-                      onClick={openInspectionQuoteModal}
+                      disabled={busy}
+                      onClick={() => openQuoteCreationModal('inspection')}
                       className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#bdc4d3] bg-white px-3 py-2 text-[12px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {createInspectionQuoteSubmitting ? (
@@ -1616,61 +1585,79 @@ export default function JobsQuotingList() {
         </div>
       ) : null}
 
-      {inspectionQuoteModalOpen ? (
+      {quoteCreationModal ? (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#111827]/45 px-4">
-          <div className="w-full max-w-[560px] rounded-md border border-[#d3dbea] bg-white p-5 text-[var(--deshazo-text)] shadow-[0_28px_90px_-38px_rgba(15,23,42,0.7)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="quote-creation-title" className="w-full max-w-[560px] rounded-md border border-[#d3dbea] bg-white p-5 text-[var(--deshazo-text)] shadow-[0_28px_90px_-38px_rgba(15,23,42,0.7)]">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-[18px] font-black leading-tight text-[var(--deshazo-text)]">Inspection Quote</h2>
-                <p className="mt-1 text-[13px] font-semibold leading-5 text-[#5b606b]">
-                  Choose the inspection sections to include in the scope of work.
-                </p>
+                <h2 id="quote-creation-title" className="text-[18px] font-black leading-tight text-[var(--deshazo-text)]">
+                  {isInspectionQuoteCreation ? 'Inspection Quote' : 'Create Blank Quote'}
+                </h2>
               </div>
               <button
                 type="button"
-                disabled={createInspectionQuoteSubmitting}
-                onClick={() => setInspectionQuoteModalOpen(false)}
+                disabled={quoteCreationSubmitting}
+                onClick={() => setQuoteCreationModal(null)}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#c7d1e2] bg-white text-[18px] font-black leading-none text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
-                aria-label="Close inspection quote"
+                aria-label="Close quote creation"
               >
                 ×
               </button>
             </div>
 
-            <div className="mt-5 grid gap-2 sm:grid-cols-2">
-              {inspectionQuoteTemplateSections.map((section) => (
-                <label
-                  key={section.id}
-                  className="flex cursor-pointer items-start gap-3 rounded-md border border-[#c7d1e2] bg-white px-3 py-3 text-[13px] font-black text-[var(--deshazo-text)] transition hover:bg-[#eef4ff]"
-                >
-                  <input
-                    type="checkbox"
-                    checked={inspectionQuoteSelectedSectionIds.includes(section.id)}
-                    onChange={(event) => toggleInspectionQuoteSection(section.id, event.currentTarget.checked)}
-                    disabled={createInspectionQuoteSubmitting}
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--deshazo-blue)]"
-                  />
-                  <span className="leading-5">{section.title}</span>
-                </label>
-              ))}
-            </div>
+            {isInspectionQuoteCreation && (
+              <div className="mt-5 grid gap-2 sm:grid-cols-2">
+                {inspectionQuoteTemplateSections.map((section) => (
+                  <label
+                    key={section.id}
+                    className="flex cursor-pointer items-start gap-3 rounded-md border border-[#c7d1e2] bg-white px-3 py-3 text-[13px] font-black text-[var(--deshazo-text)] transition hover:bg-[#eef4ff]"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={inspectionQuoteSelectedSectionIds.includes(section.id)}
+                      onChange={(event) => toggleInspectionQuoteSection(section.id, event.currentTarget.checked)}
+                      disabled={quoteCreationSubmitting}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--deshazo-blue)]"
+                    />
+                    <span className="leading-5">{section.title}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+
+            <label className="mt-5 block text-sm font-bold">
+              Which branch is this quote for?
+              <select
+                value={creationBranch}
+                onChange={(event) => setSelectedCreationBranch(event.currentTarget.value)}
+                disabled={quoteCreationSubmitting || branchCodes.length === 0}
+                className="mt-1 w-full rounded-md border border-[#c7d1e2] bg-white px-2 py-2"
+              >
+                <option value="" disabled>{branchCodes.length ? 'Choose an assigned branch' : 'No branches assigned'}</option>
+                {branchCodes.map((code) => <option key={code} value={code}>Branch {code}</option>)}
+              </select>
+            </label>
+
+            {!quoteCreationSubmitting && message && (
+              <p role="alert" className="mt-3 text-sm font-semibold text-red-700">{message}</p>
+            )}
 
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                disabled={createInspectionQuoteSubmitting}
-                onClick={() => setInspectionQuoteModalOpen(false)}
+                disabled={quoteCreationSubmitting}
+                onClick={() => setQuoteCreationModal(null)}
                 className="rounded-md border border-[#bdc4d3] bg-white px-4 py-2 text-[13px] font-black text-[var(--deshazo-blue)] transition hover:bg-[#e8eefb] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={createInspectionQuoteSubmitting || inspectionQuoteSelectedSectionIds.length === 0}
-                onClick={createInspectionQuote}
+                disabled={quoteCreationSubmitting || !creationBranch || (isInspectionQuoteCreation && inspectionQuoteSelectedSectionIds.length === 0)}
+                onClick={isInspectionQuoteCreation ? createInspectionQuote : createBlankQuoteItem}
                 className="inline-flex min-w-[132px] items-center justify-center gap-2 rounded-md bg-[var(--deshazo-blue)] px-4 py-2 text-[13px] font-black text-white transition hover:bg-[var(--deshazo-blue-deep)] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {createInspectionQuoteSubmitting ? (
+                {quoteCreationSubmitting ? (
                   <span className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/40 border-t-white" />
                 ) : null}
                 Create Quote

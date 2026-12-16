@@ -14,6 +14,8 @@ import {
   type UserProfile,
 } from '../lib/userProfile'
 
+const quoteWalkthroughUrl = 'https://www.loom.com/share/8be1a396a8a84fe1b06e6e1fbf6cb2aa'
+
 type ProfileMenuProps = {
   user: User
   onSignOut: () => void | Promise<void>
@@ -418,6 +420,16 @@ export default function ProfileMenu({
                   Edit profile
                 </button>
               </>
+            )}
+            {showAssignedBranches && !editing && (
+              <a
+                href={quoteWalkthroughUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block w-full rounded-xl border border-[var(--deshazo-border)] bg-white px-4 py-2.5 text-center text-sm font-black text-[var(--deshazo-blue)] hover:bg-[var(--deshazo-surface)]"
+              >
+                Walkthrough Video
+              </a>
             )}
             {showQuoteUserRoles && managerId === user.id && !editing && (
               <button
