@@ -65,7 +65,7 @@ export type DeshazoWorkOrder = {
   id: number
   jobNo?: string | null
   jobType?: string | null
-  customerWorkOrder?: { customerName?: string | null } | null
+  customerWorkOrder?: { customerName?: string | null; customerNo?: string | number | null } | null
   customerLocation?: {
     shipToAddress1?: string | null
     shipToAddress2?: string | null

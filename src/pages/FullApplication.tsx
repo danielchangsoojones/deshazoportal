@@ -14,6 +14,7 @@ import {
 } from '../lib/deshazoAppAuth'
 import JobCostReport from '../components/JobCostReport'
 import WorkOrdersAll from '../components/WorkOrdersAll'
+import DeshazoMsaManager from '../components/DeshazoMsaManager'
 import WorkOrderDetails from '../components/WorkOrderDetails'
 import WorkOrdersSchedule from '../components/WorkOrdersSchedule'
 import RecurringWorkOrders from '../components/RecurringWorkOrders'
@@ -64,7 +65,7 @@ const menuSections: MenuSection[] = [
     id: 'customers',
     label: 'Customers',
     icon: 'users',
-    items: ['Customers', 'Cranes'],
+    items: ['Customers', 'Cranes', 'MSAs'],
   },
   {
     id: 'quoting',
@@ -207,7 +208,7 @@ export default function FullApplication({ sampleMode = false }: { sampleMode?: b
   const [deshazoUser, setDeshazoUser] = useState<DeshazoAppUser | null>(() => sampleMode ? ({ id: 'sample-user', firstName: 'Alex', lastName: 'Morgan', email: 'sample@deshazo.com', roleId: 1, role: { id: 1, name: 'Regional Manager · Sample' } }) : null)
   const [deshazoChecking, setDeshazoChecking] = useState(!sampleMode && !isLocalOnlyScreen)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>(initiallyOpen)
-  const [activeItem, setActiveItem] = useState(() =>
+  const [selectedItem, setActiveItem] = useState(() =>
     location.pathname.endsWith('/executive-analytics')
       ? 'executive-analytics:Executive Analytics'
     : location.pathname.endsWith('/editable-forms')
@@ -254,6 +255,7 @@ export default function FullApplication({ sampleMode = false }: { sampleMode?: b
                   ? 'work-orders:Completed'
                   : 'work-orders:All',
   )
+  const activeItem = !sampleMode && location.pathname === `${basePath}/customers/msas` ? 'customers:MSAs' : selectedItem
   const [serviceLocationId, setServiceLocationId] = useState<number | null>(null)
   const [serviceLocations, setServiceLocations] = useState<DeshazoServiceLocation[]>([])
   const [loginEmail, setLoginEmail] = useState('')
@@ -532,7 +534,7 @@ export default function FullApplication({ sampleMode = false }: { sampleMode?: b
                 >
                   <div className="overflow-hidden">
                     <ul className="space-y-0.5 pb-1 pl-[38px] pt-1">
-                      {section.items.map((item) => {
+                      {section.items.filter((item) => !sampleMode || item !== 'MSAs').map((item) => {
                         const itemKey = `${section.id}:${item}`
                         const isActive = activeItem === itemKey
                         return (
@@ -543,6 +545,10 @@ export default function FullApplication({ sampleMode = false }: { sampleMode?: b
                               onClick={() => {
                                 if (itemKey === 'quoting:Quote List' && !sampleMode) {
                                   window.open('/jobsquotinglist', '_blank', 'noopener,noreferrer')
+                                  return
+                                }
+                                if (itemKey === 'customers:MSAs') {
+                                  navigate(`${basePath}/customers/msas`)
                                   return
                                 }
                                 setActiveItem(itemKey)
@@ -568,7 +574,7 @@ export default function FullApplication({ sampleMode = false }: { sampleMode?: b
                                 else if (itemKey === 'work-orders:In-Progress') navigate(`${basePath}/work-orders/in-progress`)
                                 else if (itemKey === 'work-orders:Waiting For Parts') navigate(`${basePath}/work-orders/waiting-for-parts`)
                                 else if (itemKey === 'work-orders:Completed') navigate(`${basePath}/work-orders/completed`)
-                                else if (itemKey === 'work-orders:All' || workOrderId) navigate(basePath)
+                                else if (itemKey === 'work-orders:All' || workOrderId || activeItem === 'customers:MSAs') navigate(basePath)
                               }}
                               className={`w-full rounded-sm px-2 py-1 text-left text-[11px] leading-[17px] transition hover:bg-[#eef4ff] hover:text-[var(--deshazo-blue)] ${
                                 isActive ? 'bg-[#e6efff] font-black text-[var(--deshazo-blue)]' : 'font-semibold text-[#747b8a]'
@@ -602,6 +608,7 @@ export default function FullApplication({ sampleMode = false }: { sampleMode?: b
         {workOrderId && Number.isInteger(workOrderId) ? (
           <WorkOrderDetails
             workOrderId={workOrderId}
+            showCustomerMsas={!sampleMode}
             onBack={() => {
               const returnTo = new URLSearchParams(location.search).get('returnTo')
               navigate(returnTo === 'schedule' ? `${basePath}/calendar/schedule` : returnTo === 'ai-schedule' ? `${basePath}/calendar/ai-schedule` : returnTo === 'recurring-jobs' ? `${basePath}/calendar/recurring-jobs` : returnTo === 'cranes' ? `${basePath}/customers/cranes` : returnTo === 'daily-worktime' ? `${basePath}/report/daily-worktime` : returnTo === 'recently-added' ? `${basePath}/work-orders/recently-added` : returnTo === 'pending' ? `${basePath}/work-orders/pending` : returnTo === 'scheduled' ? `${basePath}/work-orders/scheduled` : returnTo === 'in-progress' ? `${basePath}/work-orders/in-progress` : returnTo === 'waiting-for-parts' ? `${basePath}/work-orders/waiting-for-parts` : returnTo === 'completed' ? `${basePath}/work-orders/completed` : basePath)
@@ -679,8 +686,10 @@ export default function FullApplication({ sampleMode = false }: { sampleMode?: b
             serviceLocationId={serviceLocationId}
             onOpenWorkOrder={(id) => navigate(`${basePath}/work-orders/${id}/details?returnTo=recurring-jobs`)}
           />
+        ) : activeItem === 'customers:MSAs' ? (
+          <DeshazoMsaManager />
         ) : activeItem === 'customers:Customers' ? (
-          <CustomersList serviceLocationId={serviceLocationId} roleId={deshazoUser.roleId} />
+          <CustomersList serviceLocationId={serviceLocationId} roleId={deshazoUser.roleId} showCustomerMsas={!sampleMode} />
         ) : activeItem === 'customers:Cranes' ? (
           <CranesList
             serviceLocationId={serviceLocationId}

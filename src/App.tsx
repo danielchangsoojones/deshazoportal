@@ -181,6 +181,7 @@ function App() {
           <Route path="/full-application/calendar/recurring-jobs" element={<FullApplication />} />
           <Route path="/full-application/customers/all" element={<FullApplication />} />
           <Route path="/full-application/customers/cranes" element={<FullApplication />} />
+          <Route path="/full-application/customers/msas" element={<FullApplication />} />
           <Route path="/full-application/safety" element={<FullApplication />} />
           <Route path="/full-application/assets/fleet-management" element={<FullApplication />} />
           <Route path="/full-application/assets/green-files" element={<FullApplication />} />
