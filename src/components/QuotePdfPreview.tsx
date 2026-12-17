@@ -5,7 +5,6 @@ export type QuotePdfPreviewData = {
   url: string
   pdf: Blob
   jobNumber: string
-  workOrderIds: number[]
   filename: string
   title: string
   pages: string[]

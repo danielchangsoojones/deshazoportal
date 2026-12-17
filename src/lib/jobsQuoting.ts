@@ -1028,26 +1028,12 @@ export async function syncJobsQuotingRun(runId: string): Promise<JobsQuotingRunD
   return data as JobsQuotingRunDetails
 }
 
-export const getExternalInspectionReportWorkOrderId = (item: JobsQuotingItem) => {
-  if (item.deshazoExternalInspectionReportWorkOrderId) return item.deshazoExternalInspectionReportWorkOrderId
-
-  const workOrderId = item.extractionData.work_order_id
-  if (typeof workOrderId === 'number' && Number.isFinite(workOrderId)) return workOrderId
-  if (typeof workOrderId === 'string') {
-    const parsedWorkOrderId = Number(workOrderId)
-    return Number.isFinite(parsedWorkOrderId) ? parsedWorkOrderId : null
-  }
-
-  return null
-}
-
 export class QuoteImportResponseUnavailable extends Error {}
 
-export async function reportQuotePdfDownloadRequest({ title, filename, jobNumber, workOrderIds, pdf }: {
+export async function reportQuotePdfDownloadRequest({ title, filename, jobNumber, pdf }: {
   title: string
   filename: string
   jobNumber: string
-  workOrderIds: number[]
   pdf: Blob
 }): Promise<void> {
   const accessToken = await getAccessToken()
@@ -1058,7 +1044,7 @@ export async function reportQuotePdfDownloadRequest({ title, filename, jobNumber
       'X-Supabase-Access-Token': accessToken,
     },
     body: pdf,
-  }, { title, filename, jobNumber, workOrderIds: [...new Set(workOrderIds)].slice(0, 10).join(',') }, false)
+  }, { title, filename, jobNumber }, false)
   if (!response.ok) throw new Error(`Report PDF download alert failed with status ${response.status}.`)
 }
 

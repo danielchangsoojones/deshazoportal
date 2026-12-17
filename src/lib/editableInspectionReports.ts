@@ -1,6 +1,6 @@
 import { withQuoteBranchHeader } from './quoteBranches'
 import { normalizeQuoteJobNumber, resolveQuoteJobNumber } from './quoteJobNumber'
-import { getExternalInspectionReportWorkOrderId, jobsQuotingItemSelect, mapJobsQuotingItem, type JobsQuotingItem, type JobsQuotingItemRow } from './jobsQuoting'
+import { jobsQuotingItemSelect, mapJobsQuotingItem, type JobsQuotingItem, type JobsQuotingItemRow } from './jobsQuoting'
 import { supabase } from './supabase'
 
 export type EditableInspectionReportPayload = {
@@ -26,7 +26,6 @@ export type EditableInspectionReport = EditableInspectionReportPayload & {
   reportName: string
   sourceDocumentName: string
   jobsQuotingItemId: string | null
-  sourceWorkOrderId: number | null
   jobNumber: string
   dNumber: string
   createdAt: string
@@ -104,7 +103,6 @@ function mapQuoteItemToEditableInspectionReport(item: JobsQuotingItem): Editable
     reportName: item.reportName ?? item.documentName,
     sourceDocumentName: item.sourceDocumentName ?? item.documentName,
     jobsQuotingItemId: item.id,
-    sourceWorkOrderId: getExternalInspectionReportWorkOrderId(item),
     jobNumber: item.jobNumber || getReportJobNumber(item.reportData ?? {}),
     dNumber: item.dNumber,
     reportData: withQuoteBranchHeader(item.reportData ?? {}, item.branchCode),
