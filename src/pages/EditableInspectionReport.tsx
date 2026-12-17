@@ -26,6 +26,7 @@ import {
 } from '../lib/editableInspectionDocuments'
 import {
   deleteJobsQuotingItem,
+  getExternalInspectionReportWorkOrderId,
   getJobsQuotingItem,
   getJobsQuotingItemPdfUrl,
   type JobsQuotingItem,
@@ -1313,6 +1314,7 @@ type CombinedReportPdfSource = {
 type JobReportPrintOption = CombinedReportPdfSource & {
   id: string
   reportId: string
+  sourceWorkOrderId?: number | null
   isCurrent: boolean
 }
 
@@ -2986,6 +2988,7 @@ const getSavedReportPrintOption = (
   return {
     id: savedReport.id,
     reportId: savedReport.id,
+    sourceWorkOrderId: savedReport.sourceWorkOrderId,
     dNumber: dNumber || 'Unknown D Number',
     reportName: savedReport.reportName,
     isCurrent: savedReport.id === currentEditableReportId,
@@ -3145,19 +3148,6 @@ const getEditableReportPayloadFromQuoteItem = (item: JobsQuotingItem): EditableI
     textBoxes: [],
     equipmentRentalSettings: defaultEquipmentRentalSettings,
   }
-}
-
-const getExternalInspectionReportWorkOrderId = (item: JobsQuotingItem) => {
-  if (item.deshazoExternalInspectionReportWorkOrderId) return item.deshazoExternalInspectionReportWorkOrderId
-
-  const workOrderId = item.extractionData.work_order_id
-  if (typeof workOrderId === 'number' && Number.isFinite(workOrderId)) return workOrderId
-  if (typeof workOrderId === 'string') {
-    const parsedWorkOrderId = Number(workOrderId)
-    return Number.isFinite(parsedWorkOrderId) ? parsedWorkOrderId : null
-  }
-
-  return null
 }
 
 const getOriginalInspectionReportUrl = (item: JobsQuotingItem) => {
@@ -6056,12 +6046,15 @@ export default function EditableInspectionReport({
     sources: CombinedReportPdfSource[],
     documentTitle: string,
     filename: string,
+    sourceWorkOrderIds: Array<number | null | undefined>,
   ) => {
     setJobReportPrintDownloadMessage('Generating color PDF…')
     const printableSources = applyCombinedReportSharedBlockVisibility(sources)
     const { createQuotePdf } = await import('../lib/quotePdf')
     const { pdf, pages, placement } = await createQuotePdf(getCombinedReportTemplateHtml(printableSources, documentTitle, userProfile), documentTitle)
-    setQuotePdfPreview({ url: URL.createObjectURL(pdf), filename, title: documentTitle, pages, placement })
+    const workOrderIds = sourceWorkOrderIds.filter((id): id is number => Number.isSafeInteger(id) && Number(id) > 0)
+    const jobNumber = currentJobsQuotingItem?.jobNumber || normalizedCurrentJobNumber
+    setQuotePdfPreview({ url: URL.createObjectURL(pdf), pdf, filename, title: documentTitle, jobNumber, workOrderIds, pages, placement })
     setJobReportPrintMenuOpen(false)
     setJobReportPrintDownloadMessage('')
   }
@@ -6099,6 +6092,7 @@ export default function EditableInspectionReport({
         }],
         printReportName || 'DESHAZO Quote Proposal',
         `${(printReportName || 'editable-inspection-report').replace(/\s+/g, '-').toLowerCase()}.pdf`,
+        [currentJobsQuotingItem && getExternalInspectionReportWorkOrderId(currentJobsQuotingItem)],
       )
     } catch (error) {
       setJobReportPrintDownloadMessage(error instanceof Error ? error.message : 'Could not export the quote PDF.')
@@ -6170,9 +6164,8 @@ export default function EditableInspectionReport({
       return
     }
 
-    const selectedSources = freshJobReportPrintOptions
-      .filter((option) => selectedJobReportPrintIds.has(option.id))
-      .map((option) => ({
+    const selectedOptions = freshJobReportPrintOptions.filter((option) => selectedJobReportPrintIds.has(option.id))
+    const selectedSources = selectedOptions.map((option) => ({
         dNumber: option.dNumber,
         reportName: option.reportName,
         payload: option.payload,
@@ -6188,7 +6181,11 @@ export default function EditableInspectionReport({
     const combinedReportTitle = `Combined Editable Inspection Reports - Job ${jobNumberLabel}`
 
     try {
-      await generateQuotePdf(selectedSources, combinedReportTitle, `${combinedReportTitle}.pdf`)
+      const sourceWorkOrderIds = selectedOptions.map((option) =>
+        option.sourceWorkOrderId ?? (option.isCurrent && currentJobsQuotingItem
+          ? getExternalInspectionReportWorkOrderId(currentJobsQuotingItem)
+          : null))
+      await generateQuotePdf(selectedSources, combinedReportTitle, `${combinedReportTitle}.pdf`, sourceWorkOrderIds)
     } catch (error) {
       setJobReportPrintDownloadMessage(error instanceof Error ? error.message : 'Could not export the combined quote PDF.')
       console.error('Combined quote PDF export failed.', error)

@@ -3,6 +3,9 @@ import { reportQuotePdfDownloadRequest } from '../lib/jobsQuoting'
 
 export type QuotePdfPreviewData = {
   url: string
+  pdf: Blob
+  jobNumber: string
+  workOrderIds: number[]
   filename: string
   title: string
   pages: string[]
@@ -87,7 +90,7 @@ export default function QuotePdfPreview({ preview, onClose }: QuotePdfPreviewPro
             href={preview.url}
             download={preview.filename}
             onClick={() => {
-              void reportQuotePdfDownloadRequest(preview.title).catch((error: unknown) => {
+              void reportQuotePdfDownloadRequest(preview).catch((error: unknown) => {
                 console.warn('Could not record the report PDF download request.', error)
               })
             }}
