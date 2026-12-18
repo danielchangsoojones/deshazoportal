@@ -134,7 +134,7 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
   return (
     <section className="mx-auto max-w-6xl space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <h1 className="text-[28px] font-extrabold">Menu Settings</h1>
+        <h1 className="text-[28px] font-extrabold">Menu items Settings</h1>
         <div className="flex gap-2" aria-label="Add menu item">
           <button className={buttonClass} type="button" disabled={busy} onClick={() => openForm('standard')}>Add New Item</button>
           <button className={buttonClass} type="button" disabled={busy} onClick={() => openForm('msa')}>Add MSA Item</button>
