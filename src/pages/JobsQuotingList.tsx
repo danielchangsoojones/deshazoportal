@@ -588,7 +588,8 @@ export default function JobsQuotingList() {
   const branchCreatorIds = [...new Set(branchItems.map(getItemUploaderId).filter((id): id is string => id !== null))]
   const isInspectionQuoteCreation = quoteCreationModal === 'inspection'
   const quoteCreationSubmitting = createBlankSubmitting || createInspectionQuoteSubmitting
-  const creationBranch = branchCodes.includes(selectedCreationBranch) ? selectedCreationBranch : ''
+  const soleCreationBranch = branchCodes.length === 1 ? branchCodes[0] : null
+  const creationBranch = soleCreationBranch ?? (branchCodes.includes(selectedCreationBranch) ? selectedCreationBranch : '')
   const scopeTabs: { id: QuoteJobListScope; label: string }[] = [
     { id: 'current', label: 'Current' },
     { id: 'yours', label: 'Yours' },
@@ -1625,18 +1626,22 @@ export default function JobsQuotingList() {
               </div>
             )}
 
-            <label className="mt-5 block text-sm font-bold">
-              Which branch is this quote for?
-              <select
-                value={creationBranch}
-                onChange={(event) => setSelectedCreationBranch(event.currentTarget.value)}
-                disabled={quoteCreationSubmitting || branchCodes.length === 0}
-                className="mt-1 w-full rounded-md border border-[#c7d1e2] bg-white px-2 py-2"
-              >
-                <option value="" disabled>{branchCodes.length ? 'Choose an assigned branch' : 'No branches assigned'}</option>
-                {branchCodes.map((code) => <option key={code} value={code}>Branch {code}</option>)}
-              </select>
-            </label>
+            {soleCreationBranch ? (
+              <p className="mt-5 text-sm font-bold">Branch {soleCreationBranch}</p>
+            ) : (
+              <label className="mt-5 block text-sm font-bold">
+                Which branch is this quote for?
+                <select
+                  value={creationBranch}
+                  onChange={(event) => setSelectedCreationBranch(event.currentTarget.value)}
+                  disabled={quoteCreationSubmitting || branchCodes.length === 0}
+                  className="mt-1 w-full rounded-md border border-[#c7d1e2] bg-white px-2 py-2"
+                >
+                  <option value="" disabled>{branchCodes.length ? 'Choose an assigned branch' : 'No branches assigned'}</option>
+                  {branchCodes.map((code) => <option key={code} value={code}>Branch {code}</option>)}
+                </select>
+              </label>
+            )}
 
             {!quoteCreationSubmitting && message && (
               <p role="alert" className="mt-3 text-sm font-semibold text-red-700">{message}</p>
@@ -2085,7 +2090,12 @@ export default function JobsQuotingList() {
                                 {getItemDNumberDisplay(item)}
                               </span>
                               {quoteJobListScope === 'outside' && (
-                                <span className="text-xs text-[#4d5360]">
+                                <span
+                                  className="cursor-help text-xs text-[#4d5360] underline decoration-dotted underline-offset-2"
+                                  title={item.branchCode
+                                    ? 'You created this quote for a branch outside your assigned branches.'
+                                    : 'You created this quote, but its branch could not be identified.'}
+                                >
                                   {item.branchCode ? `Branch ${item.branchCode}` : 'Branch unknown'}
                                 </span>
                               )}
