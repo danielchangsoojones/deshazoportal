@@ -167,6 +167,7 @@ function App() {
           <Route path="/dashboard" element={<OldWabash />} />
           <Route path="/quotelogin" element={<QuoteLogin />} />
           <Route path="/deshazo-internal-dashboard" element={<DeshazoInternalDashboard />} />
+          <Route path="/deshazo-internal-dashboard/menu-settings" element={<DeshazoInternalDashboard menuSettings />} />
           <Route path="/dashazo-internal-dashboard" element={<Navigate to="/deshazo-internal-dashboard" replace />} />
           <Route path="/full-application" element={<FullApplication />} />
           <Route path="/full-application/executive-analytics" element={<FullApplication />} />
@@ -181,7 +182,6 @@ function App() {
           <Route path="/full-application/calendar/recurring-jobs" element={<FullApplication />} />
           <Route path="/full-application/customers/all" element={<FullApplication />} />
           <Route path="/full-application/customers/cranes" element={<FullApplication />} />
-          <Route path="/full-application/customers/msas" element={<FullApplication />} />
           <Route path="/full-application/safety" element={<FullApplication />} />
           <Route path="/full-application/assets/fleet-management" element={<FullApplication />} />
           <Route path="/full-application/assets/green-files" element={<FullApplication />} />

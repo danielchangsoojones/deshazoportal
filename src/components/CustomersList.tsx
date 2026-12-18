@@ -1,11 +1,9 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import CustomerMsas from './CustomerMsas'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getDeshazoCustomers, type DeshazoCustomer } from '../lib/deshazoCustomers'
 
 type CustomersListProps = {
   serviceLocationId: number | null
   roleId?: number
-  showCustomerMsas?: boolean
 }
 
 function paginationPages(currentPage: number, totalPages: number) {
@@ -20,8 +18,7 @@ function countWorkOrders(customer: DeshazoCustomer, roleId: number | undefined, 
   return workOrders.length
 }
 
-export default function CustomersList({ serviceLocationId, roleId, showCustomerMsas }: CustomersListProps) {
-  const [expandedCustomerId, setExpandedCustomerId] = useState<number | null>(null)
+export default function CustomersList({ serviceLocationId, roleId }: CustomersListProps) {
   const [customers, setCustomers] = useState<DeshazoCustomer[]>([])
   const [count, setCount] = useState(0)
   const [totalPages, setTotalPages] = useState(1)
@@ -106,25 +103,13 @@ export default function CustomersList({ serviceLocationId, roleId, showCustomerM
               <th className="px-4 py-3 text-center">Work Orders</th>
             </tr></thead>
             <tbody>
-              {loading ? <tr><td colSpan={5} className="px-4 py-12 text-center font-semibold text-[#747b8a]">Loading customers...</td></tr> : customers.length ? customers.map((customer) => <Fragment key={customer.id}><tr className="border-b border-[#e2e8f2] odd:bg-[#f8fbff] hover:bg-[#eef4ff]">
-                <td className="max-w-[340px] truncate px-4 py-3 font-medium text-[var(--deshazo-text)]">{showCustomerMsas && customer.customerNo?.trim() ? (
-                  <button type="button" aria-expanded={expandedCustomerId === customer.id}
-                    onClick={() => setExpandedCustomerId((current) => current === customer.id ? null : customer.id)}
-                    className="font-semibold text-[var(--deshazo-blue)] underline">
-                    {customer.customerName || customer.customerNo}
-                  </button>
-                ) : customer.customerName || '-'}</td>
+              {loading ? <tr><td colSpan={5} className="px-4 py-12 text-center font-semibold text-[#747b8a]">Loading customers...</td></tr> : customers.length ? customers.map((customer) => <tr key={customer.id} className="border-b border-[#e2e8f2] odd:bg-[#f8fbff] hover:bg-[#eef4ff]">
+                <td className="max-w-[340px] truncate px-4 py-3 font-medium text-[var(--deshazo-text)]">{customer.customerName || '-'}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-[var(--deshazo-text)]">{customer.customerNo || '-'}</td>
                 <td className="px-4 py-3 text-center text-[var(--deshazo-text)]">{customer.locations?.length ?? 0}</td>
                 <td className="px-4 py-3 text-center text-[var(--deshazo-text)]">{customer.craneCustomer?.length ?? 0}</td>
                 <td className="px-4 py-3 text-center text-[var(--deshazo-text)]">{countWorkOrders(customer, roleId, serviceLocationId)}</td>
-              </tr>
-                {showCustomerMsas && expandedCustomerId === customer.id && customer.customerNo?.trim() && (
-                  <tr><td colSpan={5} className="bg-[#f8fbff] p-3">
-                    <CustomerMsas key={customer.customerNo.trim()} customerNumber={customer.customerNo.trim()} />
-                  </td></tr>
-                )}
-              </Fragment>) : <tr><td colSpan={5} className="px-4 py-12 text-center text-[#747b8a]">No results</td></tr>}
+              </tr>) : <tr><td colSpan={5} className="px-4 py-12 text-center text-[#747b8a]">No results</td></tr>}
             </tbody>
           </table>
         </div>

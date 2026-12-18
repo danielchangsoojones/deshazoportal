@@ -1,4 +1,3 @@
-import CustomerMsas from './CustomerMsas'
 import { useEffect, useMemo, useState } from 'react'
 import {
   type DeshazoCraneInspection,
@@ -14,7 +13,6 @@ import {
 
 type WorkOrderDetailsProps = {
   workOrderId: number
-  showCustomerMsas?: boolean
   onBack: () => void
 }
 
@@ -288,7 +286,7 @@ function WorkPerformedPanel({ workOrder, recordsByDate }: { workOrder: DeshazoWo
   )
 }
 
-export default function WorkOrderDetails({ workOrderId, onBack, showCustomerMsas }: WorkOrderDetailsProps) {
+export default function WorkOrderDetails({ workOrderId, onBack }: WorkOrderDetailsProps) {
   const [workOrder, setWorkOrder] = useState<DeshazoWorkOrder | null>(null)
   const [statuses, setStatuses] = useState<DeshazoWorkOrderStatus[]>([])
   const [loading, setLoading] = useState(true)
@@ -342,8 +340,6 @@ export default function WorkOrderDetails({ workOrderId, onBack, showCustomerMsas
     return <div className="p-7"><button type="button" onClick={onBack} className="rounded-md bg-[var(--deshazo-blue)] px-4 py-2 text-[12px] font-bold text-white">← Back</button><p className="mt-4 rounded-md border border-[#f0c8c8] bg-[#fdf1f1] px-4 py-3 text-[13px] font-semibold text-[#b23b3b]">{error || 'Work order not found.'}</p></div>
   }
 
-  const customerNumber = String(workOrder.customerWorkOrder?.customerNo ?? '').trim()
-
   return (
     <div className="px-5 py-5 lg:px-7">
       <header className="mb-4 flex items-start justify-between">
@@ -370,11 +366,6 @@ export default function WorkOrderDetails({ workOrderId, onBack, showCustomerMsas
           </div>
         </div>
 
-        {showCustomerMsas && customerNumber && (
-          <div className="mx-5">
-            <CustomerMsas key={customerNumber} customerNumber={customerNumber} compact />
-          </div>
-        )}
         <StatusTimeline workOrder={workOrder} statuses={statuses} />
       </section>
 

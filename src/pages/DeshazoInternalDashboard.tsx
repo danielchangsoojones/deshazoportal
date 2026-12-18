@@ -1,3 +1,4 @@
+import QuoteMenuSettings from '../components/QuoteMenuSettings'
 import { InternalPortalMenu } from '../components/InternalPortalMenu'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -9,7 +10,7 @@ import { supabase, isConfigured } from '../lib/supabase'
 import { getCurrentUserTag, type UserTag } from '../lib/userTags'
 import { usePortalMenu } from '../lib/usePortalMenu'
 
-export default function DeshazoInternalDashboard() {
+export default function DeshazoInternalDashboard({ menuSettings = false }: { menuSettings?: boolean }) {
   const [user, setUser] = useState<User | null>(null)
   const [userTag, setUserTag] = useState<UserTag | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -97,6 +98,7 @@ export default function DeshazoInternalDashboard() {
         {menuOpen && <InternalPortalMenu profile={user} developer={userTag === 'developer'} />}
 
         <section className="min-w-0 flex-1 px-5 py-5 sm:px-8 lg:px-10">
+          {menuSettings ? <QuoteMenuSettings userId={user.id} /> : <>
           <div className="mb-8">
             <div className="flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
               <div>
@@ -140,6 +142,7 @@ export default function DeshazoInternalDashboard() {
               </article>
             ))}
           </section>
+          </>}
         </section>
       </main>
     </div>

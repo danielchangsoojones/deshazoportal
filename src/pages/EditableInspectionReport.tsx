@@ -1,3 +1,5 @@
+import { getQuoteMenuCustomerName } from '../lib/deshazoQuoteMsaItems'
+import { useQuoteMsaMenu } from '../lib/useQuoteMsaMenu'
 import { withQuoteBranchHeader } from '../lib/quoteBranches'
 import { defaultInspectionBranchNotes } from '../lib/defaultInspectionBranchNotes'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
@@ -4201,14 +4203,20 @@ export default function EditableInspectionReport({
     () => relatedDocuments.filter((document) => !originalInspectionDocumentNames.has(document.name)),
     [relatedDocuments],
   )
+  const quoteMsaMenu = useQuoteMsaMenu(
+    isConfigured ? getQuoteMenuCustomerName(report.customer) : '',
+    report.msaCustomerNumber ?? '',
+  )
   const visibleMenuItemSections = useMemo(() => {
     const searchValue = menuSearch.trim().toLowerCase()
-    const sourceSections = searchValue && menuSearchSections ? menuSearchSections : menuItemSections
-    const cappedSections = normalizeMenuItemSections(sourceSections)
-    if (!searchValue) return cappedSections
-
-    return cappedSections
-  }, [menuItemSections, menuSearch, menuSearchSections])
+    const sourceSections = searchValue ? (menuSearchSections ?? []) : menuItemSections
+    const sections = normalizeMenuItemSections(sourceSections)
+    const msaItems = quoteMsaMenu.items.filter((item) =>
+      !searchValue || [item.label, item.description, item.internalCost, item.customerPrice]
+        .some((value) => value?.toLowerCase().includes(searchValue)),
+    )
+    return [{ ...sections[0], items: [...msaItems, ...sections[0].items] }]
+  }, [menuItemSections, menuSearch, menuSearchSections, quoteMsaMenu.items])
 
   useEffect(() => {
     const searchValue = menuSearch.trim()
@@ -4238,7 +4246,7 @@ export default function EditableInspectionReport({
 
           const nextSections = normalizeMenuItemSections(savedMenu?.menuSections ?? [])
           setMenuSearchSections(nextSections)
-          setMenuSearchMessage(nextSections[0]?.items.length ? '' : 'No database menu items found.')
+          setMenuSearchMessage('')
         })
         .catch((error) => {
           if (!active) return
@@ -5020,7 +5028,13 @@ export default function EditableInspectionReport({
     setReport((currentReport) => {
       const nextReport = syncReportSummaryCraneContext(
         currentReport,
-        { ...currentReport, [id]: normalizeProtectedReportField(id, value) },
+        {
+          ...currentReport,
+          ...(id === 'customer' && getQuoteMenuCustomerName(currentReport.customer) !== getQuoteMenuCustomerName(value)
+            ? { msaCustomerNumber: '' }
+            : {}),
+          [id]: normalizeProtectedReportField(id, value),
+        },
         id,
       )
       window.localStorage.setItem(storageKey, JSON.stringify(nextReport))
@@ -5595,7 +5609,7 @@ export default function EditableInspectionReport({
   }
 
   const warnIfDecayedMenuItem = (item: MenuItem) => {
-    if (isMenuItemDecayed(item)) setDecayedMenuItemWarning(item)
+    if (!('customerNumber' in item) && isMenuItemDecayed(item)) setDecayedMenuItemWarning(item)
   }
 
   const addRepairCostLineItem = (repairSectionId: string, costSectionId: string) => {
@@ -5680,6 +5694,7 @@ export default function EditableInspectionReport({
   }
 
   const addMenuItemToRepairCostSection = (repairSectionId: string, costSectionId: string, item: MenuItem) => {
+    if ('customerNumber' in item && item.customerNumber !== quoteMsaMenu.customerNumber) return
     addMenuItemToRecentlyUsed(item)
     warnIfDecayedMenuItem(item)
     setRepairSections((currentSections) =>
@@ -5851,6 +5866,7 @@ export default function EditableInspectionReport({
   }
 
   const addMenuItemToCostSection = (sectionId: string, item: MenuItem) => {
+    if ('customerNumber' in item && item.customerNumber !== quoteMsaMenu.customerNumber) return
     addMenuItemToRecentlyUsed(item)
     warnIfDecayedMenuItem(item)
     setCostSections((currentSections) =>
@@ -6800,6 +6816,22 @@ export default function EditableInspectionReport({
                   </p>
                 ) : null}
 
+                {quoteMsaMenu.customers.length > 1 && (
+                  <label className="mb-3 block text-xs font-bold">
+                    Select customer for MSA pricing
+                    <select className="mt-1 w-full rounded-md border border-[#cfd6e5] bg-white p-2"
+                      value={quoteMsaMenu.customerNumber}
+                      onChange={(event) => updateField('msaCustomerNumber', event.target.value)}>
+                      <option value="">Choose customer number</option>
+                      {quoteMsaMenu.customers.map((customer) => (
+                        <option key={customer.customer_number} value={customer.customer_number}>
+                          {customer.customer_name} ({customer.customer_number})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {quoteMsaMenu.error && <p role="alert" className="mb-3 text-xs text-red-700">{quoteMsaMenu.error}</p>}
                 <div className="space-y-4">
                   {menuSearchLoading ? (
                     <div className="rounded-md border border-[#dfe4ef] bg-white px-3 py-4 text-center text-[12px] font-bold text-[#747b8a]">
@@ -6817,7 +6849,8 @@ export default function EditableInspectionReport({
                         ) : null}
                         {visibleMenuItemSections[0].items.map((item) => {
                           const createdDateLabel = getMenuItemCreatedDateLabel(item)
-                          const decayed = isMenuItemDecayed(item)
+                          const msaItem = 'customerNumber' in item
+                          const decayed = !msaItem && isMenuItemDecayed(item)
 
                           return (
                           <div
@@ -6843,7 +6876,7 @@ export default function EditableInspectionReport({
                           >
                             <span className="flex items-start justify-between gap-2">
                               <span className="min-w-0 text-[13px] font-black leading-tight text-[#273f7a]">{item.label}</span>
-                              <button
+                              {msaItem ? <span className="rounded bg-blue-50 px-2 py-1 text-[10px] font-bold text-[#273f7a]">MSA</span> : <button
                                 type="button"
                                 draggable={false}
                                 onClick={(event) => {
@@ -6856,7 +6889,7 @@ export default function EditableInspectionReport({
                                 title={`Edit ${item.label}`}
                               >
                                 <PencilIcon />
-                              </button>
+                              </button>}
                             </span>
                             <span className="mt-1 block text-[12px] font-semibold leading-tight text-[#4d5360]">{item.description}</span>
                             <span className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[12px] font-black text-[#111]">
@@ -6921,17 +6954,15 @@ export default function EditableInspectionReport({
                 >
                   {menuDatabaseMessage}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingAddMenuLineItem(null)
-                    setMenuSettingsOpen(true)
-                  }}
+                <a
+                  href="/deshazo-internal-dashboard/menu-settings"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--deshazo-blue)] px-3 py-2.5 text-[13px] font-black text-white shadow-[0_12px_26px_-20px_rgba(47,86,166,0.7)] transition hover:bg-[var(--deshazo-blue-deep)]"
                 >
                   <span className="text-[16px]">⚙</span>
                   <span>Menu Settings</span>
-                </button>
+                </a>
               </div>
             </>
           )}

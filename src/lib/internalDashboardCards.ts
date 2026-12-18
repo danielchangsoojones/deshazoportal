@@ -12,6 +12,13 @@ export const internalDashboardCards = [
     href: '/quote-analytics',
   },
   {
+    eyebrow: 'Quotes',
+    title: 'Menu',
+    menuLabel: 'Menu Settings',
+    description: 'Manage quote menu items and customer-specific MSA pricing.',
+    href: '/deshazo-internal-dashboard/menu-settings',
+  },
+  {
     eyebrow: 'Portals',
     title: 'Customer Portals',
     description: 'Search the master customer list and open each customer portal dashboard directly.',
@@ -43,7 +50,7 @@ export function getInternalDashboardMenuItems(includeDeveloperOnly = false) {
     ...internalDashboardCards
       .filter((card) => includeDeveloperOnly || !card.developerOnly)
       .map((card) => ({
-        label: card.title,
+        label: card.menuLabel ?? card.title,
         href: card.href,
         developerOnly: card.developerOnly,
       })),

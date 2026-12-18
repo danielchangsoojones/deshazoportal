@@ -413,6 +413,7 @@ export async function upsertInspectionMenuItems(menuSections: InspectionMenuItem
       .from('editable_inspection_menu_items')
       .delete()
       .eq('user_id', userId)
+      .eq('managed_in_settings', false)
 
     if (normalizedDNumbers.length > 0) {
       deleteQuery = deleteQuery.contains('d_numbers', normalizedDNumbers)
@@ -448,6 +449,7 @@ export async function upsertInspectionMenuItems(menuSections: InspectionMenuItem
     .delete()
     .eq('user_id', userId)
     .neq('sync_token', syncToken)
+    .eq('managed_in_settings', false)
 
   if (normalizedDNumbers.length > 0) {
     deleteStaleQuery = deleteStaleQuery.contains('d_numbers', normalizedDNumbers)
@@ -484,4 +486,24 @@ export async function deleteInspectionMenuItem(menuItemId: string) {
   }
 
   return (data ?? []).length > 0
+}
+
+export async function saveInspectionMenuItem(item: InspectionMenuItem) {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  const userId = await getCurrentUserId()
+  const branches = await getCurrentUserBranches(userId)
+  const id = createMenuItemId()
+  if (!id) throw new Error('Could not create the menu item ID.')
+  const [row] = flattenMenuSections(userId, id, branches, [{ title: 'Menu Items', items: [item] }])
+  const table = supabase.from('editable_inspection_menu_items')
+  const { error } = item.id
+    ? await table.update({
+        label: row.label,
+        description: row.description,
+        rate: row.rate,
+        internal_cost: row.internal_cost,
+        customer_price: row.customer_price,
+      }).eq('id', item.id).eq('user_id', userId).select('id').single()
+    : await table.insert({ ...row, managed_in_settings: true })
+  if (error) throw new Error(error.message)
 }
