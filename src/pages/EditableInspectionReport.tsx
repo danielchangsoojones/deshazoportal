@@ -1,3 +1,4 @@
+import BlankQuoteCustomerLookup, { type BlankQuoteCustomer } from '../components/BlankQuoteCustomerLookup'
 import { getQuoteMenuCustomerName } from '../lib/deshazoQuoteMsaItems'
 import { useQuoteMsaMenu } from '../lib/useQuoteMsaMenu'
 import { withQuoteBranchHeader } from '../lib/quoteBranches'
@@ -2106,7 +2107,10 @@ const getCombinedReportTemplateHtml = (
             <div>${escapeHtml(reportData.branch || '')}</div>
             <div>${escapeHtml(reportData.phone || '')}</div>
           </div>
-          <h1>${escapeHtml(reportData.title || 'QUOTE PROPOSAL')}</h1>
+          <div>
+            <h1>${escapeHtml(reportData.title || 'QUOTE PROPOSAL')}</h1>
+            ${reportData.preparedBy ? `<div class="quote-preparer">Prepared by ${escapeHtml(reportData.preparedBy)}</div>` : ''}
+          </div>
         </header>
 
         ${inspectionQuoteSettings ? '' : `<div class="summary-row">
@@ -2211,6 +2215,7 @@ const getCombinedReportTemplateHtml = (
           .tagline { margin-top: 2px; color: #111; font-size: 9px; font-weight: 900; line-height: 1.2; text-transform: uppercase; }
           .branch { color: #111; font-size: 11px; font-weight: 600; line-height: 1.25; }
           h1 { margin: 0; color: #111; font-size: 18px; font-weight: 900; text-align: right; text-transform: uppercase; }
+          .quote-preparer { margin-top: 2px; color: #111; font-size: 11px; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
           .summary-row {
             display: grid;
             grid-template-columns: 34px minmax(0, 1.5fr) minmax(0, 0.85fr) minmax(0, 0.9fr);
@@ -3635,7 +3640,8 @@ export default function EditableInspectionReport({
       : []
   const jobEditItemIdsKey = jobEditItemIds.join(',')
   const isJobEditMode = !embeddedJobPage && jobEditItemIds.length > 1
-  const hasSelectedEditableReportSource = Boolean(validJobsQuotingItemId || validEditableReportIdParam)
+  const selectedQuoteItemId = validJobsQuotingItemId || validEditableReportIdParam
+  const hasSelectedEditableReportSource = Boolean(selectedQuoteItemId)
   const menuDatabaseSyncReady = useRef(false)
   const skipNextMenuDatabaseSave = useRef(false)
   const reportHydrationReady = useRef(false)
@@ -3749,15 +3755,6 @@ export default function EditableInspectionReport({
       return addReportSummaryCraneContext(blankReport)
     }
   })
-  const finalJobEditNotesReport = useMemo(() => {
-    const finalItemId = visibleJobEditItemIds.at(-1)
-    const finalItemReport = finalItemId ? jobEditQuoteItemsById[finalItemId]?.reportData : null
-
-    return {
-      notesHeader: finalItemReport?.notesHeader || report.notesHeader || defaultReport.notesHeader,
-      notes: finalItemReport?.notes || report.notes || buildDefaultAdditionalNotes(userProfile),
-    }
-  }, [jobEditQuoteItemsById, report.notes, report.notesHeader, userProfile, visibleJobEditItemIds])
   const firstJobEditContactReport = useMemo(() => {
     const firstItemId = visibleJobEditItemIds[0]
     const firstItemReport = firstItemId ? jobEditQuoteItemsById[firstItemId]?.reportData : null
@@ -4591,6 +4588,19 @@ export default function EditableInspectionReport({
   }, [applyEditableReportPayload, validEditableReportIdParam, validJobsQuotingItemId])
 
   useEffect(() => {
+    if (!userProfile?.name.trim() || !reportHydrationReady.current || currentJobsQuotingItem?.id !== selectedQuoteItemId) return
+    const creatorId = currentJobsQuotingItem.uploadedByUserId ?? currentJobsQuotingItem.userId
+    if (creatorId !== userProfile.userId) return
+
+    setReport((currentReport) => {
+      if (currentReport.preparedBy?.trim()) return currentReport
+      const nextReport = { ...currentReport, preparedBy: userProfile.name.trim() }
+      window.localStorage.setItem(storageKey, JSON.stringify(nextReport))
+      return nextReport
+    })
+  }, [currentJobsQuotingItem, selectedQuoteItemId, storageKey, userProfile])
+
+  useEffect(() => {
     if (!isConfigured || !reportHydrationReady.current) return
 
     if (skipNextReportDatabaseSave.current) {
@@ -5037,6 +5047,23 @@ export default function EditableInspectionReport({
         },
         id,
       )
+      window.localStorage.setItem(storageKey, JSON.stringify(nextReport))
+      return nextReport
+    })
+  }
+
+  const applyBlankQuoteCustomer = (customer: BlankQuoteCustomer) => {
+    setReport((currentReport) => {
+      const previousCustomerFields = currentReport.msaCustomerNumber === customer.customer_number ? currentReport : blankReport
+      const nextReport = {
+        ...currentReport,
+        customer: `Customer: ${customer.customer_name}`,
+        customerAddress: customer.customer_address ? `Customer Address: ${customer.customer_address}` : previousCustomerFields.customerAddress,
+        contactName: customer.contact_name ?? previousCustomerFields.contactName,
+        contactEmail: customer.contact_email ?? previousCustomerFields.contactEmail,
+        contactPhone: customer.contact_phone ?? previousCustomerFields.contactPhone,
+        msaCustomerNumber: customer.customer_number,
+      }
       window.localStorage.setItem(storageKey, JSON.stringify(nextReport))
       return nextReport
     })
@@ -6996,7 +7023,7 @@ export default function EditableInspectionReport({
                           void deleteJobEditItem(itemId)
                         }}
                         suppressContact={suppressJobContact}
-                        suppressAdditionalNotes
+                        suppressAdditionalNotes={itemIndex < visibleJobEditItemIds.length - 1}
                       />
                     </section>
                   )
@@ -7006,23 +7033,6 @@ export default function EditableInspectionReport({
                   All D numbers have been removed from this job.
                 </div>
               )}
-              {visibleJobEditItemIds.length > 0 ? (
-                <section className="report-document report-runtime-page-break relative">
-                  <div className="report-content-layer relative z-10">
-                    <section className="border border-[#d4d4d4]">
-                      <div className="bg-[#f2f2f2] px-3 py-2 text-[17px] font-black uppercase text-[#111]">
-                        {finalJobEditNotesReport.notesHeader || 'Additional Notes'}
-                      </div>
-                      <div
-                        className="min-h-[96px] px-3 py-3 text-[15px] font-semibold text-[#111]"
-                        style={getAdditionalNotesStyle(finalJobEditNotesReport.notes)}
-                      >
-                        {renderAdditionalNotesContent(finalJobEditNotesReport.notes || '---', userProfile)}
-                      </div>
-                    </section>
-                  </div>
-                </section>
-              ) : null}
             </div>
           ) : (
           <div className="mx-auto w-fit">
@@ -7282,6 +7292,9 @@ export default function EditableInspectionReport({
               </section>
             ) : null}
 
+            {currentJobsQuotingItem?.splitType === 'blank_quote' && currentJobsQuotingItem.id === selectedQuoteItemId ? (
+              <BlankQuoteCustomerLookup key={currentJobsQuotingItem.id} quoteId={currentJobsQuotingItem.id} onApply={applyBlankQuoteCustomer} />
+            ) : null}
             <div className="report-document relative">
               {isEditableReportLoading ? (
                 <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[var(--bg)]/95 px-4 text-center">
@@ -7325,7 +7338,10 @@ export default function EditableInspectionReport({
               <EditableText id="branch" data={report} onChange={updateField} />
               <EditableText id="phone" data={report} onChange={updateField} />
             </div>
-            <EditableText id="title" data={report} onChange={updateField} className="text-right text-[18px] font-black leading-tight" />
+            <div className="text-right">
+              <EditableText id="title" data={report} onChange={updateField} className="text-[18px] font-black leading-tight" />
+              {report.preparedBy && <div className="mt-0.5 break-words text-[11px] font-semibold">Prepared by {report.preparedBy}</div>}
+            </div>
           </section>
 
           <section className="px-6 py-3">
