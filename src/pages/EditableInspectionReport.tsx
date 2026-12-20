@@ -34,6 +34,7 @@ import {
   type JobsQuotingItem,
 } from '../lib/jobsQuoting'
 import {
+  getEditableInspectionReportForJobsQuotingItem,
   getEditableInspectionReportsForJobNumber,
   saveEditableInspectionReport,
   type EditableInspectionReport as EditableInspectionReportRecord,
@@ -1012,15 +1013,16 @@ const isBlankQuoteItem = (item: JobsQuotingItem) => {
 }
 
 const isDNumberOnlyQuoteItem = (item: JobsQuotingItem) => {
-  if (isBlankQuoteItem(item)) return true
   const splitType = getNormalizedQuoteSplitType(item.splitType)
+  if (splitType === 'external_crane_d_number_blank') return true
+  if (splitType.startsWith('external_work_order_') || item.deshazoExternalInspectionReportWorkOrderId) return false
+  if (isBlankQuoteItem(item)) return true
   if (splitType.includes('d_number') && !splitType.includes('inspection_report')) return true
 
   return Boolean(item.dNumber)
     && item.repairCount === 0
     && item.safetyCount === 0
     && !item.pdfUrl
-    && !item.deshazoExternalInspectionReportWorkOrderId
 }
 
 const upsertOriginalInspectionReportJobNumberInScope = (scopeOfWork: string, item: JobsQuotingItem) => {
@@ -3698,6 +3700,8 @@ export default function EditableInspectionReport({
     isConfigured ? 'loading' : 'local',
   )
   const [saveButtonMessage, setSaveButtonMessage] = useState('')
+  const [quoteLoadError, setQuoteLoadError] = useState('')
+  const [quoteLoadAttempt, setQuoteLoadAttempt] = useState(0)
   const [currentEditableReportId, setCurrentEditableReportId] = useState(validEditableReportIdParam)
   const [currentReportName, setCurrentReportName] = useState('Untitled quote report')
   const [currentSourceDocumentName, setCurrentSourceDocumentName] = useState('Untitled quote report')
@@ -4005,6 +4009,10 @@ export default function EditableInspectionReport({
     [currentJobNumber],
   )
   const jobReportPrintOptions = useMemo(() => {
+    if (isJobEditMode) {
+      return jobReportPrintReports.map((savedReport) => getSavedReportPrintOption(savedReport, currentEditableReportId))
+    }
+
     const currentOption = getCurrentReportPrintOption({
       currentEditableReportId,
       currentReportName,
@@ -4041,6 +4049,7 @@ export default function EditableInspectionReport({
     equipmentRentalSettings,
     estimateCostSectionVisibility,
     estimateNoteVisibility,
+    isJobEditMode,
     jobReportPrintReports,
     repairSectionVisibility,
     repairSections,
@@ -4410,13 +4419,17 @@ export default function EditableInspectionReport({
   }, [])
 
   const saveCurrentEditableReportNow = useCallback(async () => {
-    if (!isConfigured || !reportHydrationReady.current) return null
+    if (!isConfigured) return null
+    if (quoteLoadError) throw new Error(quoteLoadError)
+    if (!selectedQuoteItemId) throw new Error('Open a saved quote from Quote List before saving.')
+    if (!reportHydrationReady.current || currentJobsQuotingItemId !== selectedQuoteItemId) {
+      throw new Error('The quote is still loading. Try again after it finishes.')
+    }
 
     setReportDatabaseStatus('saving')
     const reportName = getEditableReportDisplayName(currentEditableReportPayload.reportData, currentReportName)
     const savedReport = await saveEditableInspectionReport({
       ...currentEditableReportPayload,
-      id: currentEditableReportId || currentJobsQuotingItemId,
       jobsQuotingItemId: currentJobsQuotingItemId,
       sourceJobNumber: currentJobsQuotingItem?.deshazoExternalInspectionReportWorkOrderId ? currentJobsQuotingItem.jobNumber : undefined,
       reportName,
@@ -4432,12 +4445,13 @@ export default function EditableInspectionReport({
     setReportDatabaseStatus('saved')
     return savedReport
   }, [
-    currentEditableReportId,
     currentEditableReportPayload,
     currentJobsQuotingItem,
     currentJobsQuotingItemId,
     currentReportName,
     currentSourceDocumentName,
+    quoteLoadError,
+    selectedQuoteItemId,
   ])
   const saveCurrentEditableReportNowRef = useRef(saveCurrentEditableReportNow)
 
@@ -4498,6 +4512,7 @@ export default function EditableInspectionReport({
 
     let active = true
     reportHydrationReady.current = false
+    setQuoteLoadError('')
     setReportDatabaseStatus('loading')
 
     async function hydrateEditableReport() {
@@ -4505,7 +4520,10 @@ export default function EditableInspectionReport({
         const quoteItemId = validJobsQuotingItemId || validEditableReportIdParam
 
         if (quoteItemId) {
-          const quoteItem = await getJobsQuotingItem(quoteItemId)
+          const quoteItem = await getJobsQuotingItem(quoteItemId).catch((error: unknown) => {
+            if (!active || !(error instanceof Error) || !/lock.*(?:stolen|another request)/i.test(error.message)) throw error
+            return getJobsQuotingItem(quoteItemId)
+          })
           if (!active) return
 
           const editableReportPayload = getEditableReportPayloadFromQuoteItem(quoteItem)
@@ -4549,25 +4567,10 @@ export default function EditableInspectionReport({
         skipNextReportDatabaseSave.current = true
         pendingReportChanges.current = false
         reportHydrationReady.current = true
-      } catch {
+      } catch (error) {
         if (!active) return
-        applyEditableReportPayload({
-          reportData: blankReport,
-          repairSections: [],
-          costSections: defaultCostSections,
-          blockVisibility: defaultBlockVisibility,
-          estimateNoteVisibility: defaultEstimateNoteVisibility,
-          estimateCostSectionVisibility: defaultEstimateCostSectionVisibility,
-          repairSectionVisibility: {},
-          pageLayoutVisibility: {
-            blockVisibility: defaultBlockVisibility,
-            estimateNoteVisibility: defaultEstimateNoteVisibility,
-            estimateCostSectionVisibility: defaultEstimateCostSectionVisibility,
-            repairSectionVisibility: {},
-          },
-          textBoxes: [],
-          equipmentRentalSettings: defaultEquipmentRentalSettings,
-        })
+        const details = error instanceof Error ? error.message : 'Unknown error'
+        setQuoteLoadError(`Could not load the quote. ${details}`)
         setCurrentEditableReportId('')
         setCurrentReportName('Quote report not found')
         setCurrentSourceDocumentName('Quote report not found')
@@ -4575,7 +4578,7 @@ export default function EditableInspectionReport({
         setCurrentJobsQuotingItem(null)
         skipNextReportDatabaseSave.current = true
         pendingReportChanges.current = false
-        reportHydrationReady.current = true
+        reportHydrationReady.current = false
         setReportDatabaseStatus('error')
       }
     }
@@ -4585,7 +4588,7 @@ export default function EditableInspectionReport({
     return () => {
       active = false
     }
-  }, [applyEditableReportPayload, validEditableReportIdParam, validJobsQuotingItemId])
+  }, [applyEditableReportPayload, quoteLoadAttempt, validEditableReportIdParam, validJobsQuotingItemId])
 
   useEffect(() => {
     if (!userProfile?.name.trim() || !reportHydrationReady.current || currentJobsQuotingItem?.id !== selectedQuoteItemId) return
@@ -5977,7 +5980,7 @@ export default function EditableInspectionReport({
       return []
     }
 
-    if (!normalizedCurrentJobNumber) {
+    if (!isJobEditMode && !normalizedCurrentJobNumber) {
       setJobReportPrintReports([])
       setJobReportPrintMessage('No job number found for this report.')
       return []
@@ -5987,7 +5990,9 @@ export default function EditableInspectionReport({
     setJobReportPrintMessage('')
 
     try {
-      const reportsForJob = await getEditableInspectionReportsForJobNumber(normalizedCurrentJobNumber)
+      const reportsForJob = isJobEditMode
+        ? await Promise.all(visibleJobEditItemIds.map(getEditableInspectionReportForJobsQuotingItem))
+        : await getEditableInspectionReportsForJobNumber(normalizedCurrentJobNumber)
       setJobReportPrintReports(reportsForJob)
       setJobReportPrintMessage(reportsForJob.length > 0 ? '' : 'No saved reports found for this job number.')
       return reportsForJob
@@ -5999,7 +6004,7 @@ export default function EditableInspectionReport({
     } finally {
       setJobReportPrintLoading(false)
     }
-  }, [normalizedCurrentJobNumber])
+  }, [isJobEditMode, normalizedCurrentJobNumber, visibleJobEditItemIds])
 
   const commitFocusedEditableField = useCallback(async () => {
     const activeElement = document.activeElement
@@ -6025,6 +6030,10 @@ export default function EditableInspectionReport({
         .map((itemId) => embeddedReportSaveHandlers.current.get(itemId))
         .filter((saveHandler): saveHandler is () => Promise<EditableInspectionReportRecord | null> => Boolean(saveHandler))
 
+      if (isConfigured && saveHandlers.length !== visibleJobEditItemIds.length) {
+        throw new Error('The quote reports are still loading. Try again after they finish.')
+      }
+
       if (saveHandlers.length > 0) {
         setReportDatabaseStatus('saving')
         await Promise.all(saveHandlers.map((saveHandler) => saveHandler()))
@@ -6037,14 +6046,14 @@ export default function EditableInspectionReport({
       }
     }
 
-    const currentReport = currentJobsQuotingItemId ? await saveCurrentEditableReportNow() : null
+    const currentReport = selectedQuoteItemId ? await saveCurrentEditableReportNow() : null
     return {
       currentReport,
       jobReports: normalizedCurrentJobNumber ? await refreshJobReportPrintReports() : jobReportPrintReports,
     }
   }, [
     commitFocusedEditableField,
-    currentJobsQuotingItemId,
+    selectedQuoteItemId,
     isJobEditMode,
     jobReportPrintReports,
     normalizedCurrentJobNumber,
@@ -6145,6 +6154,7 @@ export default function EditableInspectionReport({
         `${(printReportName || 'editable-inspection-report').replace(/\s+/g, '-').toLowerCase()}.pdf`,
       )
     } catch (error) {
+      setReportDatabaseStatus((status) => status === 'saving' ? 'error' : status)
       setJobReportPrintDownloadMessage(error instanceof Error ? error.message : 'Could not export the quote PDF.')
       console.error('Quote PDF export failed.', error)
     } finally {
@@ -6156,7 +6166,10 @@ export default function EditableInspectionReport({
     setJobReportPrintMenuOpen((isOpen) => !isOpen)
     if (!jobReportPrintMenuOpen) {
       const reportsForJob = await refreshJobReportPrintReports()
-      setSelectedJobReportPrintIds(new Set(getJobReportPrintOptionIds(reportsForJob)))
+      const optionIds = isJobEditMode
+        ? reportsForJob.map((savedReport) => savedReport.id)
+        : getJobReportPrintOptionIds(reportsForJob)
+      setSelectedJobReportPrintIds(new Set(optionIds))
     }
   }
 
@@ -6195,12 +6208,7 @@ export default function EditableInspectionReport({
       })
 
       freshJobReportPrintOptions = isJobEditMode
-        ? jobReports
-          .map((savedReport) => getSavedReportPrintOption(savedReport, currentReport?.id || currentEditableReportId))
-          .filter((option, index, options) =>
-            options.findIndex((candidate) => getReportPrintOptionUniqueKey(candidate) === getReportPrintOptionUniqueKey(option)) === index
-          )
-          .sort((firstOption, secondOption) => compareDNumbers(firstOption.dNumber, secondOption.dNumber))
+        ? jobReports.map((savedReport) => getSavedReportPrintOption(savedReport, currentEditableReportId))
         : getJobReportPrintOptions({
           currentOption,
           savedReports: jobReports,
@@ -6638,6 +6646,7 @@ export default function EditableInspectionReport({
             <button
               type="button"
               onClick={saveEditableReportFromButton}
+              disabled={Boolean(quoteLoadError) || isEditableReportLoading || (isConfigured && !selectedQuoteItemId && !isJobEditMode)}
               className={`min-w-[6.5rem] rounded-md border px-4 py-2 text-sm font-bold text-white transition-all duration-200 hover:bg-white/20 ${
                 saveButtonMessage
                   ? 'border-emerald-200/70 bg-emerald-500/30'
@@ -7296,7 +7305,15 @@ export default function EditableInspectionReport({
               <BlankQuoteCustomerLookup key={currentJobsQuotingItem.id} quoteId={currentJobsQuotingItem.id} onApply={applyBlankQuoteCustomer} />
             ) : null}
             <div className="report-document relative">
-              {isEditableReportLoading ? (
+              {quoteLoadError ? (
+                <div className="absolute inset-0 z-30 bg-[var(--bg)] px-4 py-6 text-center">
+                  <p role="alert" className="text-sm font-semibold text-red-700">{quoteLoadError}</p>
+                  <button type="button" className="mt-3 rounded border border-[#bdc4d3] bg-white px-3 py-1 text-sm font-bold"
+                    onClick={() => setQuoteLoadAttempt((attempt) => attempt + 1)}>
+                    Retry loading quote
+                  </button>
+                </div>
+              ) : isEditableReportLoading ? (
                 <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-[var(--bg)]/95 px-4 text-center">
                   <div className="rounded-2xl border border-[var(--deshazo-border)] bg-white px-6 py-4 text-sm font-semibold text-[var(--deshazo-blue)] shadow-[0_18px_40px_-34px_rgba(47,86,166,0.28)]">
                     Fetching report information...
