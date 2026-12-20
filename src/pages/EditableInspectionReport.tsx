@@ -2023,8 +2023,8 @@ const getCombinedReportTemplateHtml = (
                 <tr>
                   <th>Description</th>
                   <th>Qty</th>
-                  <th>Customer Price</th>
-                  <th>Total Customer Price</th>
+                  <th>Price</th>
+                  <th>Total Price</th>
                 </tr>
               </thead>
               <tbody>
@@ -2076,8 +2076,8 @@ const getCombinedReportTemplateHtml = (
               <tr>
                 <th>Description</th>
                 <th>Qty</th>
-                <th>Customer Price</th>
-                <th>Total Customer Price</th>
+                <th>Price</th>
+                <th>Total Price</th>
               </tr>
             </thead>
             <tbody>
