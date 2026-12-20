@@ -6139,9 +6139,28 @@ export default function EditableInspectionReport({
         (isJobEditMode && currentJobsQuotingItemId
           ? jobReports.find((savedReport) => savedReport.id === currentJobsQuotingItemId) ?? null
           : null)
-      const printPayload = refreshedCurrentReport
+      const currentPayload = refreshedCurrentReport
         ? getNormalizedReportPayload(refreshedCurrentReport)
         : currentEditableReportPayload
+      // The grouped editor stores the shared notes on its final report.
+      const notesReport = isJobEditMode
+        ? jobReports.find((savedReport) => savedReport.id === visibleJobEditItemIds.at(-1))
+        : undefined
+      const notesPayload = notesReport ? getNormalizedReportPayload(notesReport) : undefined
+      const notesVisible = notesPayload?.blockVisibility.notes ?? true
+      const printPayload = notesPayload ? {
+        ...currentPayload,
+        reportData: {
+          ...currentPayload.reportData,
+          notesHeader: notesPayload.reportData.notesHeader,
+          notes: notesPayload.reportData.notes,
+        },
+        blockVisibility: { ...currentPayload.blockVisibility, notes: notesVisible },
+        pageLayoutVisibility: currentPayload.pageLayoutVisibility ? {
+          ...currentPayload.pageLayoutVisibility,
+          blockVisibility: { ...currentPayload.pageLayoutVisibility.blockVisibility, notes: notesVisible },
+        } : undefined,
+      } : currentPayload
       const printReportName = refreshedCurrentReport?.reportName || currentReportName
 
       await generateQuotePdf(
