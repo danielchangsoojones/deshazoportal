@@ -379,7 +379,7 @@ export function mapJobsQuotingItem(row: JobsQuotingItemRow): JobsQuotingItem {
 async function fillMissingExternalJobNumbers(items: JobsQuotingItem[]): Promise<JobsQuotingItem[]> {
   const missingWorkOrderIds = Array.from(new Set(
     items
-      .filter((item) => !item.jobNumber.trim() && item.deshazoExternalInspectionReportWorkOrderId)
+      .filter((item) => item.splitType !== 'external_crane_d_number_blank' && !item.jobNumber.trim() && item.deshazoExternalInspectionReportWorkOrderId)
       .map((item) => item.deshazoExternalInspectionReportWorkOrderId as number),
   ))
   if (missingWorkOrderIds.length === 0) return items
@@ -402,7 +402,7 @@ async function fillMissingExternalJobNumbers(items: JobsQuotingItem[]): Promise<
 
   if (jobNumbersByWorkOrderId.size === 0) return items
   return items.map((item) => {
-    if (item.jobNumber.trim()) return item
+    if (item.jobNumber.trim() || item.splitType === 'external_crane_d_number_blank') return item
     const jobNumber = item.deshazoExternalInspectionReportWorkOrderId
       ? jobNumbersByWorkOrderId.get(item.deshazoExternalInspectionReportWorkOrderId)
       : undefined

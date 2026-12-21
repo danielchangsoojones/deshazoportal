@@ -1053,7 +1053,7 @@ const applyQuoteItemColumnIdentifiersToReport = (reportData: ReportData, item: J
     jobNumber: shouldSuppressJobNumber
       ? savedJobNumber
       : item.jobNumber ? ensureJobNumberPrefix(item.jobNumber) : reportData.jobNumber,
-    type: item.jobType || reportData.type,
+    type: item.splitType === 'external_crane_d_number_blank' ? reportData.type : item.jobType || reportData.type,
     scopeOfWork: shouldSuppressJobNumber
       ? removeOriginalInspectionReportJobNumberFromScope(reportData.scopeOfWork || '')
       : upsertOriginalInspectionReportJobNumberInScope(reportData.scopeOfWork || '', item),
@@ -1130,13 +1130,14 @@ const buildReportFromJobsQuotingItem = (item: JobsQuotingItem): ReportData => {
   const branchContactPhone = getTopLevelExtractedText(data, ['branch_contact_phone', 'branchContactPhone', 'Branch Contact Phone'])
   const jobNumber = getTopLevelExtractedText(data, ['job_number', 'jobNumber', 'Job Number', 'Job #'])
   const shouldSuppressJobNumber = isDNumberOnlyQuoteItem(item)
-  const performedBy = getTopLevelExtractedText(data, ['performed_by', 'performedBy', 'inspector', 'technician'])
-  const inspectionType = item.jobType || getTopLevelExtractedText(data, ['job_type', 'jobType', 'inspection_type', 'inspectionType', 'type'])
-  const inspectionDate = getTopLevelExtractedText(data, ['inspection_date', 'inspectionDate', 'date'])
+  const isNewDNumberQuote = item.splitType === 'external_crane_d_number_blank'
+  const performedBy = isNewDNumberQuote ? '' : getTopLevelExtractedText(data, ['performed_by', 'performedBy', 'inspector', 'technician'])
+  const inspectionType = isNewDNumberQuote ? '' : item.jobType || getTopLevelExtractedText(data, ['job_type', 'jobType', 'inspection_type', 'inspectionType', 'type'])
+  const inspectionDate = isNewDNumberQuote ? '' : getTopLevelExtractedText(data, ['inspection_date', 'inspectionDate', 'date'])
   const structure = getTopLevelExtractedText(data, ['structure', 'Structure'])
   const description = getTopLevelExtractedText(data, ['description', 'Description'])
   const customer = getTopLevelExtractedText(data, ['customer', 'Customer'])
-  const purchaseOrder = getTopLevelExtractedText(data, ['purchase_order', 'purchaseOrder', 'Purchase Order'])
+  const purchaseOrder = isNewDNumberQuote ? '' : getTopLevelExtractedText(data, ['purchase_order', 'purchaseOrder', 'Purchase Order'])
   const location = getTopLevelExtractedText(data, ['location', 'Location', 'service_location', 'serviceLocation', 'Service Location'])
   const customerAddress = getTopLevelExtractedText(data, ['customer_address', 'customerAddress', 'Customer Address'])
   const customerContactName = getTopLevelExtractedText(data, ['customer_contact_name', 'customerContactName', 'contact_name', 'contactName', 'Customer Contact Name'])
@@ -4436,7 +4437,10 @@ export default function EditableInspectionReport({
     const savedReport = await saveEditableInspectionReport({
       ...currentEditableReportPayload,
       jobsQuotingItemId: currentJobsQuotingItemId,
-      sourceJobNumber: currentJobsQuotingItem?.deshazoExternalInspectionReportWorkOrderId ? currentJobsQuotingItem.jobNumber : undefined,
+      sourceJobNumber: currentJobsQuotingItem?.deshazoExternalInspectionReportWorkOrderId
+        && currentJobsQuotingItem.splitType !== 'external_crane_d_number_blank'
+        ? currentJobsQuotingItem.jobNumber
+        : undefined,
       reportName,
       sourceDocumentName: currentSourceDocumentName,
     })
