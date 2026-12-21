@@ -37,6 +37,7 @@ import {
   getEditableInspectionReportForJobsQuotingItem,
   getEditableInspectionReportsForJobNumber,
   saveEditableInspectionReport,
+  saveSharedQuoteNotes,
   type EditableInspectionReport as EditableInspectionReportRecord,
   type EditableInspectionReportPayload,
 } from '../lib/editableInspectionReports'
@@ -3648,6 +3649,8 @@ export default function EditableInspectionReport({
   const skipNextMenuDatabaseSave = useRef(false)
   const reportHydrationReady = useRef(false)
   const skipNextReportDatabaseSave = useRef(false)
+  const sharedNotesReportId = useRef('')
+  const sharedNotesEdited = useRef(false)
   const pendingReportChanges = useRef(false)
   const reportAutosaveInFlight = useRef(false)
   const embeddedReportSaveTimeout = useRef<number | undefined>(undefined)
@@ -4426,6 +4429,8 @@ export default function EditableInspectionReport({
       throw new Error('The quote is still loading. Try again after it finishes.')
     }
 
+    const notesOwnerId = sharedNotesReportId.current
+    const updateSharedNotes = sharedNotesEdited.current && notesOwnerId && notesOwnerId !== currentJobsQuotingItemId
     setReportDatabaseStatus('saving')
     const reportName = getEditableReportDisplayName(currentEditableReportPayload.reportData, currentReportName)
     const savedReport = await saveEditableInspectionReport({
@@ -4435,6 +4440,12 @@ export default function EditableInspectionReport({
       reportName,
       sourceDocumentName: currentSourceDocumentName,
     })
+
+    if (updateSharedNotes) {
+      const { notes, notesHeader } = currentEditableReportPayload.reportData
+      await saveSharedQuoteNotes(notesOwnerId, { notes, notesHeader })
+      if (saveCurrentEditableReportNowRef.current === saveCurrentEditableReportNow) sharedNotesEdited.current = false
+    }
 
     pendingReportChanges.current = false
     skipNextReportDatabaseSave.current = true
@@ -4512,6 +4523,8 @@ export default function EditableInspectionReport({
 
     let active = true
     reportHydrationReady.current = false
+    sharedNotesReportId.current = ''
+    sharedNotesEdited.current = false
     setQuoteLoadError('')
     setReportDatabaseStatus('loading')
 
@@ -4527,6 +4540,26 @@ export default function EditableInspectionReport({
           if (!active) return
 
           const editableReportPayload = getEditableReportPayloadFromQuoteItem(quoteItem)
+          if (!embeddedJobPage && !isJobEditMode && quoteItem.jobNumber) {
+            const jobReports = await getEditableInspectionReportsForJobNumber(quoteItem.jobNumber)
+            if (!active) return
+            if (jobReports.length > 1 && jobReports.some((savedReport) => savedReport.id === quoteItem.id)) {
+              const notesReport = jobReports.sort((first, second) =>
+                compareDNumbers(
+                  first.dNumber || getDNumberFromReport(first.reportData),
+                  second.dNumber || getDNumberFromReport(second.reportData),
+                ),
+              ).at(-1)
+              if (notesReport) {
+                sharedNotesReportId.current = notesReport.id
+                editableReportPayload.reportData = {
+                  ...editableReportPayload.reportData,
+                  notes: notesReport.reportData.notes || editableReportPayload.reportData.notes,
+                  notesHeader: notesReport.reportData.notesHeader || editableReportPayload.reportData.notesHeader,
+                }
+              }
+            }
+          }
           const reportName =
             quoteItem.reportName ||
             getEditableReportDisplayName(editableReportPayload.reportData, quoteItem.documentName)
@@ -4588,7 +4621,7 @@ export default function EditableInspectionReport({
     return () => {
       active = false
     }
-  }, [applyEditableReportPayload, quoteLoadAttempt, validEditableReportIdParam, validJobsQuotingItemId])
+  }, [applyEditableReportPayload, embeddedJobPage, isJobEditMode, quoteLoadAttempt, validEditableReportIdParam, validJobsQuotingItemId])
 
   useEffect(() => {
     if (!userProfile?.name.trim() || !reportHydrationReady.current || currentJobsQuotingItem?.id !== selectedQuoteItemId) return
@@ -5038,6 +5071,9 @@ export default function EditableInspectionReport({
   }, [currentJobsQuotingItem, linkedInspectionReportUrl])
 
   const updateField = (id: string, value: string) => {
+    if (sharedNotesReportId.current && (id === 'notes' || id === 'notesHeader') && report[id] !== value) {
+      sharedNotesEdited.current = true
+    }
     setReport((currentReport) => {
       const nextReport = syncReportSummaryCraneContext(
         currentReport,
@@ -6046,7 +6082,7 @@ export default function EditableInspectionReport({
       }
     }
 
-    const currentReport = selectedQuoteItemId ? await saveCurrentEditableReportNow() : null
+    const currentReport = selectedQuoteItemId ? await saveCurrentEditableReportNowRef.current() : null
     return {
       currentReport,
       jobReports: normalizedCurrentJobNumber ? await refreshJobReportPrintReports() : jobReportPrintReports,
@@ -6058,7 +6094,6 @@ export default function EditableInspectionReport({
     jobReportPrintReports,
     normalizedCurrentJobNumber,
     refreshJobReportPrintReports,
-    saveCurrentEditableReportNow,
     visibleJobEditItemIds,
   ])
 
@@ -6215,10 +6250,12 @@ export default function EditableInspectionReport({
     setJobReportPrintDownloadMessage('Saving latest edits…')
 
     let freshJobReportPrintOptions = jobReportPrintOptions
+    let sharedNotes: ReportData | undefined
 
     try {
       const { currentReport, jobReports } = await saveEditableReportsBeforePrint()
       const currentPayload = currentReport ? getNormalizedReportPayload(currentReport) : currentEditableReportPayload
+      if (!isJobEditMode && sharedNotesReportId.current) sharedNotes = currentPayload.reportData
       const currentOption = getCurrentReportPrintOption({
         currentEditableReportId: currentReport?.id || currentEditableReportId,
         currentReportName: currentReport?.reportName || currentReportName,
@@ -6248,6 +6285,18 @@ export default function EditableInspectionReport({
         reportName: option.reportName,
         payload: option.payload,
       }))
+
+    const finalSource = selectedSources.at(-1)
+    if (finalSource && sharedNotes) {
+      finalSource.payload = {
+        ...finalSource.payload,
+        reportData: {
+          ...finalSource.payload.reportData,
+          notes: sharedNotes.notes,
+          notesHeader: sharedNotes.notesHeader,
+        },
+      }
+    }
 
     if (selectedSources.length === 0) {
       setQuotePdfGenerating(false)

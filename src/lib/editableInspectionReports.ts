@@ -209,6 +209,25 @@ export async function getEditableInspectionReportsForJobNumber(jobNumber: string
   return ((data ?? []) as JobsQuotingItemRow[]).map((row) => mapQuoteItemToEditableInspectionReport(mapJobsQuotingItem(row)))
 }
 
+export async function saveSharedQuoteNotes(
+  itemId: string,
+  notes: Pick<EditableInspectionReportPayload['reportData'], 'notes' | 'notesHeader'>,
+) {
+  if (!supabase) throw new Error('Supabase is not configured.')
+  await getCurrentUserId()
+
+  const { data: current, error: readError } = await supabase.from('jobs_quoting_items')
+    .select('report_data, updated_at').eq('id', itemId).single()
+  if (readError) throw new Error(readError.message)
+
+  const { data: saved, error: saveError } = await supabase.from('jobs_quoting_items')
+    .update({ report_data: { ...current.report_data, ...notes } })
+    .eq('id', itemId).eq('updated_at', current.updated_at).select('id').maybeSingle()
+
+  if (saveError) throw new Error(saveError.message)
+  if (!saved) throw new Error('The shared quote notes could not be saved. Reload the quote before trying again.')
+}
+
 export async function saveEditableInspectionReport(input: SaveEditableInspectionReportInput) {
   if (!supabase) {
     throw new Error('Supabase is not configured.')
