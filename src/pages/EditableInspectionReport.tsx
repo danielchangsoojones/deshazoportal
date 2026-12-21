@@ -1377,6 +1377,11 @@ const isRepairCostSectionVisible = (
   costSectionId: string,
 ) => repairSectionVisibility[getRepairCostSectionVisibilityKey(repairSectionId, costSectionId)] !== false
 
+const getRepairLineItemsVisibilityKey = (repairSectionId: string) => `repair-line-items:${repairSectionId}`
+
+const isRepairLineItemsVisible = (visibility: Record<string, boolean>, repairSectionId: string) =>
+  visibility[getRepairLineItemsVisibilityKey(repairSectionId)] !== false
+
 const getEstimateCostSectionLineItemsVisibilityKey = (sectionId: string) => `estimate-line-items:${sectionId}`
 
 const isEstimateCostSectionLineItemsVisible = (
@@ -1927,14 +1932,6 @@ const getCondensedCostSectionQuantityLabel = (
   return `Qty ${assetQuantity && parseMoney(assetQuantity) > 0 ? assetQuantity : '1'}`
 }
 
-const getInspectionQuoteSectionSummaryNote = (
-  settings: InspectionQuoteSettings | null,
-  costSection: CostSection,
-) => {
-  const templateSection = getInspectionQuoteTemplateSectionFromCostSection(settings, costSection)
-  return templateSection?.summaryNote?.trim() ?? ''
-}
-
 const renderInspectionQuoteSummaryNoteMarkup = (summaryNote: string) => {
   if (!summaryNote) return ''
 
@@ -1977,9 +1974,10 @@ const getCombinedReportTemplateHtml = (
     }
     const renderEstimateNote = (value: string) =>
       value.trim() ? `<div class="estimate-note">${escapeHtml(value)}</div>` : ''
+    const repairVisibility = source.payload.pageLayoutVisibility?.repairSectionVisibility ?? source.payload.repairSectionVisibility
     const repairSections = getPrintableRepairSections(getVisibleRepairSections(
       normalizeRepairSections(source.payload.repairSections as RepairSection[]),
-      source.payload.repairSectionVisibility,
+      repairVisibility,
     ))
     const normalizedCostSections = normalizeEstimateCostSections(source.payload.costSections as CostSection[])
     const equipmentSettings = {
@@ -2014,7 +2012,8 @@ const getCombinedReportTemplateHtml = (
     const safetySections = repairSections.filter((section) => getRepairSectionKind(section.status) === 'safety')
     const renderRepairSectionMarkup = (section: RepairSection) => {
         const sectionKind = getRepairSectionKind(section.status)
-        const repairCostMarkup = section.costSections
+        const visibleCosts = isRepairLineItemsVisible(repairVisibility, section.id) ? section.costSections : []
+        const repairCostMarkup = visibleCosts
           .map((costSection) => `
             <div class="nested-title">${escapeHtml(costSection.title)}</div>
             <table>
@@ -2064,7 +2063,8 @@ const getCombinedReportTemplateHtml = (
       .map((section) => {
         const scopeMarkup = renderInspectionQuoteScopeMarkup(getInspectionQuoteSectionScopeParts(inspectionQuoteSettings, section))
         const showLineItems = isEstimateCostSectionLineItemsVisible(payloadEstimateCostSectionVisibility, section.id)
-        const summaryNote = getInspectionQuoteSectionSummaryNote(inspectionQuoteSettings, section)
+        const templateSection = getInspectionQuoteTemplateSectionFromCostSection(inspectionQuoteSettings, section)
+        const summaryNote = templateSection?.summaryNote?.trim() ?? ''
 
         return `
         <section class="quote-section">
@@ -2072,20 +2072,20 @@ const getCombinedReportTemplateHtml = (
           ${scopeMarkup}
           <table>
               <colgroup><col /><col class="qty-col" /><col class="unit-price-col" /><col class="total-price-col" /></colgroup>
-            <thead>
+            ${showLineItems || templateSection ? `<thead>
               <tr>
                 <th>Description</th>
                 <th>Qty</th>
                 <th>Price</th>
                 <th>Total Price</th>
               </tr>
-            </thead>
+            </thead>` : ''}
             <tbody>
               ${showLineItems
                 ? getTemplateLineItemRows(section.lineItems, (lineItem) =>
                     getCostCustomerLineAmount(section.id, lineItem, equipmentSettings)
                   )
-                : getTemplateCondensedCostSectionRows(section, equipmentSettings, inspectionQuoteSettings, summaryNote)
+                : templateSection ? getTemplateCondensedCostSectionRows(section, equipmentSettings, inspectionQuoteSettings, summaryNote) : ''
               }
               <tr class="subtotal">
                 <td colspan="3">Subtotal</td>
@@ -7547,6 +7547,7 @@ export default function EditableInspectionReport({
               <div className="border-t border-[#d4d4d4]">
                 {visibleRepairSections.map((section, sectionIndex) => {
                   const sectionTone = getRepairSectionTone(section.status)
+                  const lineItemsVisible = isRepairLineItemsVisible(repairSectionVisibility, section.id)
 
                   return (
                     <section
@@ -7599,6 +7600,14 @@ export default function EditableInspectionReport({
                               <span className={`relative h-2.5 w-3.5 shrink-0 rounded-[2px] ${sectionTone.statusIcon} before:absolute before:left-0.5 before:top-[-2px] before:h-0.5 before:w-1.5 before:rounded-t-[2px] before:bg-current after:absolute after:left-[5px] after:top-[3px] after:h-1 after:w-1 after:rounded-full after:bg-white/90`} />
                             ) : null}
                           </div>
+                          <button
+                            type="button"
+                            aria-expanded={lineItemsVisible}
+                            onClick={() => toggleRepairSectionVisibility(getRepairLineItemsVisibilityKey(section.id), !lineItemsVisible)}
+                            className="report-inline-action w-full rounded-sm border border-[#bdc4d3] bg-white px-1.5 py-0.5 text-[9px] font-black uppercase leading-tight text-[#273f7a] hover:bg-[#eef4ff]"
+                          >
+                            {lineItemsVisible ? 'Hide Line Items' : 'Show Line Items'}
+                          </button>
                           {repairSections.length > 1 ? (
                             <button
                               type="button"
@@ -7612,7 +7621,7 @@ export default function EditableInspectionReport({
                       </div>
 
                       <div className="bg-white">
-                        {section.costSections.map((costSection) => (
+                        {lineItemsVisible && section.costSections.map((costSection) => (
                           <section
                             key={costSection.id}
                             onDragOver={(event) => {
@@ -7928,15 +7937,14 @@ export default function EditableInspectionReport({
                         className="min-w-0 flex-1 text-[14px] font-black uppercase leading-tight text-[#273f7a]"
                       />
                       <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                        {inspectionTemplateSection ? (
-                          <button
-                            type="button"
-                            onClick={() => toggleEstimateCostSectionLineItems(section.id, !lineItemsVisible)}
-                            className="report-inline-action rounded-sm border border-[#bdc4d3] bg-white px-2 py-1 text-[9px] font-black uppercase leading-tight text-[#273f7a] transition hover:bg-[#eef4ff]"
-                          >
-                            {lineItemsVisible ? 'Hide Line Items' : 'Show Line Items'}
-                          </button>
-                        ) : null}
+                        <button
+                          type="button"
+                          aria-expanded={lineItemsVisible}
+                          onClick={() => toggleEstimateCostSectionLineItems(section.id, !lineItemsVisible)}
+                          className="report-inline-action rounded-sm border border-[#bdc4d3] bg-white px-2 py-1 text-[9px] font-black uppercase leading-tight text-[#273f7a] transition hover:bg-[#eef4ff]"
+                        >
+                          {lineItemsVisible ? 'Hide Line Items' : 'Show Line Items'}
+                        </button>
                         <button
                           type="button"
                           onClick={() => removeCostSection(section.id)}
@@ -8206,7 +8214,7 @@ export default function EditableInspectionReport({
                       <div className="report-inline-action border-l border-[#d8d8d8]" />
                     </div>
                     </>
-                    ) : (
+                    ) : inspectionTemplateSection ? (
                       <div className="border-b border-[#d8d8d8] bg-[#fbfbfb] text-[12px] font-black text-[#1f2430]">
                         <div className="grid grid-cols-[1fr_90px_116px_130px]">
                           <div className="px-3 py-2 leading-tight">{section.title}</div>
@@ -8216,24 +8224,27 @@ export default function EditableInspectionReport({
                             {formatMoney(getCostSectionCustomerTotal(section, equipmentRentalSettings))}
                           </div>
                         </div>
-                        {inspectionTemplateSection ? (
-                          <div className={`border-t border-[#e5e5e5] bg-white px-3 py-2 ${inspectionTemplateSection.summaryNote?.trim() ? '' : 'report-inline-action'}`}>
-                            <EditableValue
-                              label={`${section.title} quote summary note`}
-                              value={inspectionTemplateSection.summaryNote ?? ''}
-                              onChange={(value) => updateInspectionQuoteSectionSummaryNote(inspectionTemplateSection.id, value)}
-                              multiline
-                              linkify
-                              clearOnFocus={!inspectionTemplateSection.summaryNote?.trim()}
-                              className="min-h-[24px] cursor-text whitespace-pre-wrap text-[11px] font-semibold leading-snug text-[#4d5360]"
-                              renderReadOnly={(value) =>
-                                value.trim()
-                                  ? <span className="whitespace-pre-wrap">{value}</span>
-                                  : <span className="report-inline-action text-[#8a92a3]">Add quote note, e.g. 11 months worth.</span>
-                              }
-                            />
-                          </div>
-                        ) : null}
+                        <div className={`border-t border-[#e5e5e5] bg-white px-3 py-2 ${inspectionTemplateSection.summaryNote?.trim() ? '' : 'report-inline-action'}`}>
+                          <EditableValue
+                            label={`${section.title} quote summary note`}
+                            value={inspectionTemplateSection.summaryNote ?? ''}
+                            onChange={(value) => updateInspectionQuoteSectionSummaryNote(inspectionTemplateSection.id, value)}
+                            multiline
+                            linkify
+                            clearOnFocus={!inspectionTemplateSection.summaryNote?.trim()}
+                            className="min-h-[24px] cursor-text whitespace-pre-wrap text-[11px] font-semibold leading-snug text-[#4d5360]"
+                            renderReadOnly={(value) =>
+                              value.trim()
+                                ? <span className="whitespace-pre-wrap">{value}</span>
+                                : <span className="report-inline-action text-[#8a92a3]">Add quote note, e.g. 11 months worth.</span>
+                            }
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex justify-end gap-4 border-b border-[#d8d8d8] bg-[#fbfbfb] px-3 py-2 text-[12px] font-black">
+                        <span className="uppercase text-[#555b66]">Subtotal</span>
+                        <span>{formatMoney(getCostSectionCustomerTotal(section, equipmentRentalSettings))}</span>
                       </div>
                     )}
                   </section>
