@@ -622,15 +622,22 @@ export default function JobsQuotingList() {
 
     return sortItemsByNewest(scopedItems)
   }, [assignedBranchCodes, branchItems, creatorFilter, currentQuoteItems, getItemUploaderId, items, quoteJobListScope, user?.id])
+  const exactJobMatches = useMemo(
+    () => getExistingImportedItemsForJobNumbers([searchQuery], items),
+    [items, searchQuery],
+  )
   const filteredItems = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase()
     if (!normalizedQuery) return visibleItems
+    const exactItems = visibleItems.filter((item) => exactJobMatches.includes(item))
+    if (exactItems.length > 0) return exactItems
+
     const queryVariants = getSearchVariants(normalizedQuery)
     return visibleItems.filter((item) => {
       const itemSearchText = getItemSearchText(item)
       return queryVariants.some((queryVariant) => itemSearchText.includes(queryVariant))
     })
-  }, [searchQuery, visibleItems])
+  }, [exactJobMatches, searchQuery, visibleItems])
   const jobGroups = useMemo(() => buildJobGroups(filteredItems), [filteredItems])
   const sortedJobGroups = useMemo(() => {
     const pinnedJobNumbers = new Set(pinnedImportedJobNumbers.flatMap(getJobNumberMatchKeys))
@@ -675,8 +682,22 @@ export default function JobsQuotingList() {
 
   const updateQuoteSearchQuery = (nextSearchQuery: string) => {
     setSearchQuery(nextSearchQuery)
-    if (nextSearchQuery.trim()) {
-      setCurrentPage(1)
+    if (!nextSearchQuery.trim()) return
+
+    setCurrentPage(1)
+    const matches = getExistingImportedItemsForJobNumbers([nextSearchQuery], items)
+    const matchingBranch = [activeBranch, ...branchCodes].find((code) =>
+      code && branchCodes.includes(code) && matches.some((item) => item.branchCode === code),
+    )
+    if (matchingBranch) {
+      showQuoteJobScope(`branch:${matchingBranch}`)
+    } else if (user && matches.some((item) =>
+      (item.userId ?? item.uploadedByUserId) === user.id &&
+      (!item.branchCode || !branchCodes.includes(item.branchCode)),
+    )) {
+      showQuoteJobScope('outside')
+    } else if (user && matches.some((item) => getItemUploaderId(item) === user.id)) {
+      showQuoteJobScope('yours')
     }
   }
 
