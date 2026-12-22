@@ -5095,7 +5095,7 @@ export default function EditableInspectionReport({
     })
   }
 
-  const applyQuoteCustomer = (customer: QuoteCustomer, mode: QuoteCustomerSearchMode) => {
+  const applyQuoteCustomer = (customer: QuoteCustomer, mode: QuoteCustomerSearchMode, clearContact = false) => {
     if (mode === 'contact') setQuoteBlockVisibility('contact', true)
     setReport((currentReport) => {
       const sameCustomer = currentReport.msaCustomerNumber
@@ -5110,6 +5110,7 @@ export default function EditableInspectionReport({
         contactPhone: customer.contact_phone ?? '',
       } : {
         ...currentReport,
+        ...(clearContact ? { contactName: '', contactEmail: '', contactPhone: '' } : {}),
         customer: `Customer: ${customer.customer_name}`,
         customerAddress: customer.customer_address ? `Customer Address: ${customer.customer_address}`
           : (sameLocation ? currentReport : blankReport).customerAddress,
@@ -7394,6 +7395,7 @@ export default function EditableInspectionReport({
                 selectedCustomerNumber={report.msaCustomerNumber ?? ''}
                 selectedCustomerName={getQuoteMenuCustomerName(report.customer)}
                 selectedLocation={getMeaningfulReportValue(report.location)}
+                hasContact={[report.contactName, report.contactEmail, report.contactPhone].some((value) => Boolean(getMeaningfulReportValue(value)))}
                 onApply={applyQuoteCustomer}
               />
             ) : null}
