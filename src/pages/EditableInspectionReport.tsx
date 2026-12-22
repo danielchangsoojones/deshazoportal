@@ -859,7 +859,7 @@ const getMeaningfulReportValue = (value: string | undefined) => {
 
 const getReportSummaryCraneContextParts = (reportData: ReportData | Record<string, string>) =>
   [
-    getMeaningfulReportValue(reportData.location),
+    reportData.customerLookupLocation === 'true' ? '' : getMeaningfulReportValue(reportData.location),
     getMeaningfulReportValue(reportData.description),
   ].filter(Boolean)
 
@@ -5115,13 +5115,14 @@ export default function EditableInspectionReport({
           : (sameLocation ? currentReport : blankReport).customerAddress,
         location: customer.customer_location ? `Location: ${customer.customer_location}`
           : (sameCustomer ? currentReport : blankReport).location,
+        customerLookupLocation: 'true',
+        summary: removeReportSummaryCraneContextParts(currentReport.summary, [
+          getMeaningfulReportValue(currentReport.location),
+        ].filter(Boolean)),
         msaCustomerNumber: customer.customer_number,
       }
-      const updatedReport = mode === 'customer' && nextReport.location !== currentReport.location
-        ? syncReportSummaryCraneContext(currentReport, nextReport, 'location')
-        : nextReport
-      window.localStorage.setItem(storageKey, JSON.stringify(updatedReport))
-      return updatedReport
+      window.localStorage.setItem(storageKey, JSON.stringify(nextReport))
+      return nextReport
     })
   }
 
