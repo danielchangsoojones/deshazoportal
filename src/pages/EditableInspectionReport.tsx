@@ -402,12 +402,12 @@ const additionalNotesSignature = {
 const getProfileSignatureName = (profile: UserProfile | null) => profile?.name.trim() || 'Portal User'
 const getProfileSignatureEmail = (profile: UserProfile | null) => profile?.email.trim() || '---'
 const getProfileSignaturePhone = (profile: UserProfile | null) => profile?.phone.trim() || ''
-const signatureTitle = 'Assistant Service Manager'
+const getProfileSignatureTitle = (profile: UserProfile | null) => profile?.jobTitle.trim() || ''
 
 const buildAdditionalNotesFooter = (profile: UserProfile | null) =>
   [
     getProfileSignatureName(profile),
-    signatureTitle,
+    getProfileSignatureTitle(profile),
     getProfileSignaturePhone(profile),
     'DESHAZO',
     'CRANES / SERVICE / AUTOMATION',
@@ -418,7 +418,7 @@ const buildAdditionalNotesFooter = (profile: UserProfile | null) =>
 const fallbackAdditionalNotesFooter = buildAdditionalNotesFooter(null)
 const jeffAdditionalNotesFooter = [
   additionalNotesSignature.name,
-  signatureTitle,
+  additionalNotesSignature.title,
   'DESHAZO',
   'CRANES / SERVICE / AUTOMATION',
 ].join('\n')
@@ -1534,12 +1534,14 @@ const splitAdditionalNotesFooter = (value: string, profile: UserProfile | null =
   const footer = [legacyRickyInspectionNotesFooter, jeffAdditionalNotesFooter, activeFooter, fallbackAdditionalNotesFooter, legacyAdditionalNotesFooter].find((candidate) =>
     normalizedValue.endsWith(candidate),
   )
-  if (!footer) {
-    return { body: value, hasFooter: false }
-  }
+  // Saved signatures can contain an earlier profile name, title, or phone.
+  const savedFooter = footer ?? normalizedValue.match(
+    /(?:^|\r?\n\r?\n)((?:[^\r\n]+\r?\n){1,3}DESHAZO\r?\nCRANES \/ SERVICE \/ AUTOMATION)$/,
+  )?.[1]
+  if (!savedFooter) return { body: value, hasFooter: false }
 
   return {
-    body: normalizedValue.slice(0, -footer.length).trimEnd(),
+    body: normalizedValue.slice(0, -savedFooter.length).trimEnd(),
     hasFooter: true,
   }
 }
@@ -1577,7 +1579,7 @@ const renderAdditionalNotesHtml = (value: string, profile: UserProfile | null = 
     ${hasFooter ? `
       <div class="notes-footer">
         <div class="notes-footer-name">${escapeHtml(getProfileSignatureName(profile))}</div>
-        <div class="notes-footer-title">${escapeHtml(signatureTitle)}</div>
+        ${getProfileSignatureTitle(profile) ? `<div class="notes-footer-title">${escapeHtml(getProfileSignatureTitle(profile))}</div>` : ''}
         ${getProfileSignaturePhone(profile) ? `<div class="notes-footer-phone">${escapeHtml(getProfileSignaturePhone(profile))}</div>` : ''}
         <img class="notes-footer-logo" src="/deshazo-logo.png" alt="DESHAZO" />
         <div class="notes-footer-tagline">
@@ -3316,7 +3318,7 @@ function renderAdditionalNotesContent(value: string, profile: UserProfile | null
       {hasFooter ? (
         <div className="mt-5 text-[#222]">
           <div className="text-[20px] font-black leading-tight">{getProfileSignatureName(profile)}</div>
-          <div className="mt-1.5 text-[17px] font-medium leading-tight">{signatureTitle}</div>
+          {getProfileSignatureTitle(profile) && <div className="mt-1.5 text-[17px] font-medium leading-tight">{getProfileSignatureTitle(profile)}</div>}
           {getProfileSignaturePhone(profile) ? (
             <div className="mt-2 text-[20px] font-black leading-tight text-black">{getProfileSignaturePhone(profile)}</div>
           ) : null}

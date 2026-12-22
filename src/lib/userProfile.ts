@@ -6,6 +6,7 @@ export type UserProfile = {
   name: string
   email: string
   phone: string
+  jobTitle: string
   createdAt: string
   updatedAt: string
 }
@@ -15,18 +16,27 @@ type UserProfileRow = {
   name: string
   email: string
   phone: string
+  job_title: string | null
   created_at: string
   updated_at: string
 }
 
-const userProfileSelect = 'user_id, name, email, phone, created_at, updated_at'
+const userProfileSelect = 'user_id, name, email, phone, job_title, created_at, updated_at'
 
-function mapUserProfile(row: UserProfileRow): UserProfile {
+export const maxJobTitleLength = 120
+
+function getSignupJobTitle(user: User) {
+  const value = user.user_metadata?.job_title
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, maxJobTitleLength) : ''
+}
+
+function mapUserProfile(row: UserProfileRow, user: User): UserProfile {
   return {
     userId: row.user_id,
     name: row.name,
     email: row.email,
     phone: row.phone,
+    jobTitle: row.job_title ?? getSignupJobTitle(user),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -49,6 +59,7 @@ export function getDefaultUserProfile(user: User): UserProfile {
     name: getUserDisplayName(user),
     email: user.email ?? '',
     phone: '',
+    jobTitle: getSignupJobTitle(user),
     createdAt: now,
     updatedAt: now,
   }
@@ -69,12 +80,12 @@ export async function getCurrentUserProfile(user: User) {
     throw new Error(error.message)
   }
 
-  return data ? mapUserProfile(data as UserProfileRow) : getDefaultUserProfile(user)
+  return data ? mapUserProfile(data as UserProfileRow, user) : getDefaultUserProfile(user)
 }
 
 export async function saveCurrentUserProfile(
   user: User,
-  profile: Pick<UserProfile, 'name' | 'email' | 'phone'>,
+  profile: Pick<UserProfile, 'name' | 'email' | 'phone' | 'jobTitle'>,
 ) {
   if (!supabase) {
     throw new Error('Supabase is not configured.')
@@ -83,6 +94,8 @@ export async function saveCurrentUserProfile(
   const name = profile.name.trim()
   const email = profile.email.trim()
   const phone = profile.phone.trim()
+  const jobTitle = profile.jobTitle.replace(/\s+/g, ' ').trim()
+  if (jobTitle.length > maxJobTitleLength) throw new Error('Job title must be 120 characters or fewer.')
 
   if (!name) {
     throw new Error('Enter your name.')
@@ -100,6 +113,7 @@ export async function saveCurrentUserProfile(
         name,
         email,
         phone,
+        job_title: jobTitle,
       },
       { onConflict: 'user_id' },
     )
@@ -110,7 +124,7 @@ export async function saveCurrentUserProfile(
     throw new Error(error.message)
   }
 
-  return mapUserProfile(data as UserProfileRow)
+  return mapUserProfile(data as UserProfileRow, user)
 }
 
 export function getUserInitials(user: User) {

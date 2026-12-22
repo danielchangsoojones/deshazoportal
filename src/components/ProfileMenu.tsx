@@ -11,6 +11,7 @@ import {
   getUserDisplayName,
   getUserInitials,
   saveCurrentUserProfile,
+  maxJobTitleLength,
   type UserProfile,
 } from '../lib/userProfile'
 
@@ -87,6 +88,7 @@ export default function ProfileMenu({
     name: profile.name,
     email: profile.email,
     phone: profile.phone,
+    jobTitle: profile.jobTitle,
   }))
   const [profileLoading, setProfileLoading] = useState(false)
   const [branchLookup, setBranchLookup] = useState<{ userId: string; branches: string[] | null } | null>(null)
@@ -120,6 +122,7 @@ export default function ProfileMenu({
           name: savedProfile.name,
           email: savedProfile.email,
           phone: savedProfile.phone,
+          jobTitle: savedProfile.jobTitle,
         })
         onProfileUpdatedRef.current?.(savedProfile)
       })
@@ -238,6 +241,7 @@ export default function ProfileMenu({
       name: profile.name,
       email: profile.email,
       phone: profile.phone,
+      jobTitle: profile.jobTitle,
     })
     setProfileMessage('')
     setEditing(true)
@@ -254,6 +258,7 @@ export default function ProfileMenu({
         name: savedProfile.name,
         email: savedProfile.email,
         phone: savedProfile.phone,
+        jobTitle: savedProfile.jobTitle,
       })
       setEditing(false)
       setProfileMessage('Profile saved.')
@@ -331,6 +336,7 @@ export default function ProfileMenu({
               </div>
               <div className="min-w-0">
                 <p className="truncate text-base font-black">{fullName}</p>
+                {profile.jobTitle && <p className="truncate text-sm">{profile.jobTitle}</p>}
                 <p className="truncate text-sm font-semibold text-[rgba(21,24,33,0.58)]">{profile.email || user.email}</p>
               </div>
             </div>
@@ -377,12 +383,14 @@ export default function ProfileMenu({
                   ['name', 'Name', draftProfile.name],
                   ['email', 'Email', draftProfile.email],
                   ['phone', 'Phone number', draftProfile.phone],
+                  ['jobTitle', 'Job title', draftProfile.jobTitle],
                 ].map(([field, label, value]) => (
                   <label key={field} className="block">
                     <span className="text-[11px] font-black uppercase tracking-[0.08em] text-[rgba(21,24,33,0.45)]">{label}</span>
                     <input
                       type={field === 'email' ? 'email' : 'text'}
                       value={value}
+                      maxLength={field === 'jobTitle' ? maxJobTitleLength : undefined}
                       onChange={(event) => {
                         const nextValue = event.currentTarget.value
                         setDraftProfile((currentDraft) => ({ ...currentDraft, [field]: nextValue }))

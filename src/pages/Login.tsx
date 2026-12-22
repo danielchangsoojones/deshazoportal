@@ -10,6 +10,7 @@ type LoginProps = {
   redirectIfAuthenticated?: boolean
   useCustomerRedirect?: boolean
   showSignup?: boolean
+  collectSignupJobTitle?: boolean
   confirmationPath?: string
 }
 
@@ -19,6 +20,7 @@ export default function Login({
   redirectIfAuthenticated = false,
   useCustomerRedirect = true,
   showSignup = true,
+  collectSignupJobTitle = false,
   confirmationPath,
 }: LoginProps) {
   const [email, setEmail] = useState('')
@@ -195,6 +197,7 @@ export default function Login({
         {showSignup && (
           <Signup
             embedded
+            collectJobTitle={collectSignupJobTitle}
             redirectTo={useCustomerRedirect ? undefined : resolvedRedirectTo}
             confirmationPath={confirmationPath}
           />

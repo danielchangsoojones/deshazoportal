@@ -5,6 +5,7 @@ export default function QuoteLogin() {
     <Login
       redirectTo="/deshazo-internal-dashboard"
       forgotPasswordFrom="quote"
+      collectSignupJobTitle
       redirectIfAuthenticated
       useCustomerRedirect={false}
       confirmationPath="/quotelogin"

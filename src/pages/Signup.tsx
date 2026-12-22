@@ -1,16 +1,19 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase, isConfigured } from '../lib/supabase'
+import { maxJobTitleLength } from '../lib/userProfile'
 import { useCustomerPath } from '../lib/customerRouting'
 
 type SignupProps = {
+  collectJobTitle?: boolean
   embedded?: boolean
   redirectTo?: string
   confirmationPath?: string
 }
 
-export default function Signup({ embedded = false, redirectTo, confirmationPath }: SignupProps) {
+export default function Signup({ collectJobTitle = false, embedded = false, redirectTo, confirmationPath }: SignupProps) {
   const [name, setName] = useState('')
+  const [jobTitle, setJobTitle] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -24,6 +27,11 @@ export default function Signup({ embedded = false, redirectTo, confirmationPath 
     e.preventDefault()
     setError('')
     setMessage('')
+
+    if (collectJobTitle && !jobTitle.trim()) {
+      setError('Enter your job title.')
+      return
+    }
 
     if (password !== confirm) {
       setError('Passwords do not match')
@@ -41,7 +49,7 @@ export default function Signup({ embedded = false, redirectTo, confirmationPath 
       email: email.trim(),
       password,
       options: {
-        data: { full_name: name },
+        data: { full_name: name, ...(collectJobTitle && { job_title: jobTitle.trim() }) },
         ...(confirmationPath && { emailRedirectTo: `${window.location.origin}${confirmationPath}` }),
       },
     })
@@ -94,6 +102,21 @@ export default function Signup({ embedded = false, redirectTo, confirmationPath 
               className="w-full rounded-lg border border-[var(--deshazo-border)] bg-white px-4 py-2.5 text-sm text-[var(--deshazo-text)] placeholder:text-[rgba(7,18,47,0.38)] focus:outline-none focus:ring-2 focus:border-[var(--deshazo-blue)] focus:ring-[rgba(6,24,73,0.16)]"
             />
           </div>
+
+          {collectJobTitle && (
+            <label className="block text-sm font-medium text-[rgba(7,18,47,0.76)]">
+              Job title
+              <input
+                type="text"
+                autoComplete="organization-title"
+                required
+                value={jobTitle}
+                onChange={(e) => setJobTitle(e.target.value)}
+                maxLength={maxJobTitleLength}
+                className="mt-1 w-full rounded-lg border border-[var(--deshazo-border)] bg-white px-4 py-2.5 text-sm text-[var(--deshazo-text)] focus:outline-none focus:ring-2"
+              />
+            </label>
+          )}
 
           <div>
             <label className="mb-1 block text-sm font-medium text-[rgba(7,18,47,0.76)]">
