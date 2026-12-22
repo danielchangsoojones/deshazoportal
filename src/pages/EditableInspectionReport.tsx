@@ -5103,7 +5103,7 @@ export default function EditableInspectionReport({
         : getQuoteMenuCustomerName(currentReport.customer).toLowerCase() === customer.customer_name.toLowerCase()
       const sameLocation = sameCustomer && (!customer.customer_location
         || removeReportValueLabel(currentReport.location ?? '') === customer.customer_location)
-      const nextReport = mode === 'contact' ? {
+      const nextReport: ReportData = mode === 'contact' ? {
         ...currentReport,
         contactName: customer.contact_name ?? '',
         contactEmail: customer.contact_email ?? '',
@@ -5117,8 +5117,11 @@ export default function EditableInspectionReport({
           : (sameCustomer ? currentReport : blankReport).location,
         msaCustomerNumber: customer.customer_number,
       }
-      window.localStorage.setItem(storageKey, JSON.stringify(nextReport))
-      return nextReport
+      const updatedReport = mode === 'customer' && nextReport.location !== currentReport.location
+        ? syncReportSummaryCraneContext(currentReport, nextReport, 'location')
+        : nextReport
+      window.localStorage.setItem(storageKey, JSON.stringify(updatedReport))
+      return updatedReport
     })
   }
 
@@ -7384,7 +7387,14 @@ export default function EditableInspectionReport({
             ) : null}
 
             {currentJobsQuotingItem && currentJobsQuotingItem.id === selectedQuoteItemId && !quoteLoadError ? (
-              <QuoteCustomerLookup key={currentJobsQuotingItem.id} quoteId={currentJobsQuotingItem.id} onApply={applyQuoteCustomer} />
+              <QuoteCustomerLookup
+                key={currentJobsQuotingItem.id}
+                quoteId={currentJobsQuotingItem.id}
+                selectedCustomerNumber={report.msaCustomerNumber ?? ''}
+                selectedCustomerName={getQuoteMenuCustomerName(report.customer)}
+                selectedLocation={getMeaningfulReportValue(report.location)}
+                onApply={applyQuoteCustomer}
+              />
             ) : null}
             <div className="report-document relative">
               {quoteLoadError ? (

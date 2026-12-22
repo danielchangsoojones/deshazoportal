@@ -15,8 +15,11 @@ export type QuoteCustomerSearchMode = 'customer' | 'contact'
 
 const resultLimit = 50
 
-export default function QuoteCustomerLookup({ quoteId, onApply }: {
+export default function QuoteCustomerLookup({ quoteId, selectedCustomerNumber, selectedCustomerName, selectedLocation, onApply }: {
   quoteId: string
+  selectedCustomerNumber: string
+  selectedCustomerName: string
+  selectedLocation: string
   onApply: (customer: QuoteCustomer, mode: QuoteCustomerSearchMode) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -24,6 +27,8 @@ export default function QuoteCustomerLookup({ quoteId, onApply }: {
   const request = useRef<AbortController | null>(null)
   const [mode, setMode] = useState<QuoteCustomerSearchMode>('customer')
   const [customerNumber, setCustomerNumber] = useState<string | null>(null)
+  const [allContacts, setAllContacts] = useState(false)
+  const [offset, setOffset] = useState(0)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<QuoteCustomer[]>([])
   const [searching, setSearching] = useState(false)
@@ -35,36 +40,56 @@ export default function QuoteCustomerLookup({ quoteId, onApply }: {
     request.current?.abort()
     request.current = null
     setSearching(false)
+    setAllContacts(false)
+    setOffset(0)
     setCustomerNumber(null)
     setQuery('')
     setResults([])
     setMessage('')
   }
 
-  async function search(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!supabase || !query.trim() || request.current) return
+  const contactScope = selectedCustomerNumber || selectedCustomerName
+
+  async function search(searchMode: QuoteCustomerSearchMode, term: string, unscoped = false, pageOffset = 0,
+    selection?: QuoteCustomer) {
+    const scopeNumber = selection?.customer_number ?? selectedCustomerNumber
+    const scopeName = selection?.customer_name ?? selectedCustomerName
+    const scopeLocation = selection ? selection.customer_location : selectedLocation
+    const scoped = searchMode === 'contact' && !unscoped && (scopeNumber || scopeName)
+    if (!supabase || (!term.trim() && !scoped) || request.current) return
 
     const controller = new AbortController()
     request.current = controller
     setSearching(true)
+    setOffset(pageOffset)
     setCustomerNumber(null)
     setResults([])
     setMessage('')
     try {
-      const { data, error } = await supabase.rpc('search_deshazo_quote_customers', {
-        p_quote_id: quoteId,
-        p_query: query.trim(),
-        p_mode: mode,
-      }).abortSignal(controller.signal)
+      const response = searchMode === 'contact'
+        ? supabase.rpc('search_deshazo_quote_contacts', {
+          p_quote_id: quoteId,
+          p_query: term.trim(),
+          p_customer_number: scoped ? scopeNumber || null : null,
+          p_customer_name: scoped ? scopeName || null : null,
+          p_location: scoped ? scopeLocation || null : null,
+          p_offset: pageOffset,
+        })
+        : supabase.rpc('search_deshazo_quote_customers', {
+          p_quote_id: quoteId,
+          p_query: term.trim(),
+          p_mode: searchMode,
+        })
+      const { data, error } = await response.abortSignal(controller.signal)
       if (controller.signal.aborted) return
       if (error) throw error
       if (!Array.isArray(data)) throw new Error('Customer search returned an unexpected response.')
 
       setResults(data)
-      if (!data.length) setMessage(mode === 'customer' ? 'No matching customers or locations found.' : 'No matching contacts found.')
+      if (!data.length) setMessage(searchMode === 'customer' ? 'No matching customers or locations found.'
+        : scoped ? 'No synced contacts found for this customer in your accessible branches.' : 'No matching contacts found.')
     } catch {
-      if (!controller.signal.aborted) setMessage(mode === 'customer'
+      if (!controller.signal.aborted) setMessage(searchMode === 'customer'
         ? 'Customer search failed. Try again or enter the details on the quote.'
         : 'Contact search failed. Try again or enter the details on the quote.')
     } finally {
@@ -81,9 +106,21 @@ export default function QuoteCustomerLookup({ quoteId, onApply }: {
     ? visibleResults.filter((customer) => customer.customer_number === customerNumber)
     : [...customers.values()]
 
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void search(mode, query, allContacts)
+  }
+
   function apply(customer: QuoteCustomer) {
     onApply(customer, mode)
-    dialog.current?.close()
+    if (mode === 'contact') {
+      dialog.current?.close()
+      return
+    }
+
+    setMode('contact')
+    setQuery('')
+    void search('contact', '', false, 0, customer)
   }
 
   return (
@@ -94,6 +131,7 @@ export default function QuoteCustomerLookup({ quoteId, onApply }: {
             closeSearch()
             setMode(searchMode)
             dialog.current?.showModal()
+            if (searchMode === 'contact' && contactScope) void search('contact', '')
           }} className="rounded border border-[#bdc4d3] bg-white px-3 py-1.5 text-sm font-semibold text-[var(--deshazo-blue)]">
             {searchMode === 'customer' ? 'Search customers' : 'Search contacts'}
           </button>
@@ -105,26 +143,43 @@ export default function QuoteCustomerLookup({ quoteId, onApply }: {
           <h2 id={titleId} className="text-lg font-bold">{mode === 'customer' ? 'Find a customer' : 'Find a contact'}</h2>
           <button type="button" onClick={() => dialog.current?.close()} className="text-sm font-semibold text-[var(--deshazo-blue)]">Close</button>
         </div>
-        <form className="flex flex-wrap items-end gap-2" onSubmit={search}>
+        {mode === 'contact' && contactScope && (
+          <label className="mb-3 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={allContacts} disabled={searching} onChange={(event) => {
+              const unscoped = event.currentTarget.checked
+              setAllContacts(unscoped)
+              setResults([])
+              setOffset(0)
+              setMessage('')
+              void search('contact', query, unscoped)
+            }} />
+            Search all accessible customers
+          </label>
+        )}
+        {mode === 'contact' && !allContacts && contactScope && (
+          <p className="mb-3 text-sm">Contacts for <strong>{selectedCustomerName || selectedCustomerNumber}</strong></p>
+        )}
+        <form className="flex flex-wrap items-end gap-2" onSubmit={submitSearch}>
           <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm font-semibold">
             {mode === 'customer' ? 'Customer name, ID, or location' : 'Contact name or email'}
             <input autoFocus type="search" value={query} maxLength={200} readOnly={searching}
               onChange={(event) => {
                 setCustomerNumber(null)
+                setOffset(0)
                 setQuery(event.currentTarget.value)
                 setResults([])
                 setMessage('')
               }}
               className="rounded border border-[#bdc4d3] px-2 py-1.5 font-normal" />
           </label>
-          <button type="submit" disabled={searching || !query.trim()}
+          <button type="submit" disabled={searching || (!query.trim() && (mode === 'customer' || allContacts || !contactScope))}
             className="rounded bg-[var(--deshazo-blue)] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">
             Search
           </button>
         </form>
         <div role="status" className="mt-3 text-sm">
           {searching ? 'Searching…' : message || (results.length > resultLimit
-            ? 'Showing the first 50 matches. Refine your search to narrow the list.'
+            ? mode === 'customer' ? 'Showing the first 50 matches. Refine your search to narrow the list.' : 'Showing 50 contacts on this page.'
             : options.length > 0 ? `${options.length} matching options` : '')}
         </div>
         {customerNumber && (
@@ -149,7 +204,7 @@ export default function QuoteCustomerLookup({ quoteId, onApply }: {
                       apply(customer)
                     }
                   }}>
-                  {mode === 'contact' && <span className="block font-bold">{customer.contact_name || customer.contact_email}</span>}
+                  {mode === 'contact' && <span className="block font-bold">{customer.contact_name || customer.contact_email || customer.contact_phone}</span>}
                   {!customerNumber && <span className={mode === 'customer' ? 'block font-bold' : 'block'}>
                     {customer.customer_name} ({customer.customer_number})
                   </span>}
@@ -164,6 +219,12 @@ export default function QuoteCustomerLookup({ quoteId, onApply }: {
               </li>
             ))}
           </ul>
+        )}
+        {mode === 'contact' && (offset > 0 || results.length > resultLimit) && (
+          <div className="mt-3 flex gap-4 text-sm font-semibold text-[var(--deshazo-blue)]">
+            {offset > 0 && <button type="button" disabled={searching} onClick={() => void search(mode, query, allContacts, offset - resultLimit)}>Previous contacts</button>}
+            {results.length > resultLimit && <button type="button" disabled={searching} onClick={() => void search(mode, query, allContacts, offset + resultLimit)}>More contacts</button>}
+          </div>
         )}
       </dialog>
     </div>
