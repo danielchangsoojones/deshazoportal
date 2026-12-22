@@ -1,4 +1,4 @@
-import QuoteCustomerLookup, { type QuoteCustomer } from '../components/QuoteCustomerLookup'
+import QuoteCustomerLookup, { type QuoteCustomer, type QuoteCustomerSearchMode } from '../components/QuoteCustomerLookup'
 import { getQuoteMenuCustomerName } from '../lib/deshazoQuoteMsaItems'
 import { useQuoteMsaMenu } from '../lib/useQuoteMsaMenu'
 import { withQuoteBranchHeader } from '../lib/quoteBranches'
@@ -5095,28 +5095,26 @@ export default function EditableInspectionReport({
     })
   }
 
-  const applyQuoteCustomer = (customer: QuoteCustomer) => {
+  const applyQuoteCustomer = (customer: QuoteCustomer, mode: QuoteCustomerSearchMode) => {
+    if (mode === 'contact') setQuoteBlockVisibility('contact', true)
     setReport((currentReport) => {
       const sameCustomer = currentReport.msaCustomerNumber
         ? currentReport.msaCustomerNumber === customer.customer_number
         : getQuoteMenuCustomerName(currentReport.customer).toLowerCase() === customer.customer_name.toLowerCase()
       const sameLocation = sameCustomer && (!customer.customer_location
         || removeReportValueLabel(currentReport.location ?? '') === customer.customer_location)
-      const sameContact = sameCustomer && (customer.contact_email
-        ? currentReport.contactEmail?.trim().toLowerCase() === customer.contact_email.toLowerCase()
-        : customer.contact_name
-          ? currentReport.contactName?.trim().toLowerCase() === customer.contact_name.toLowerCase()
-          : sameLocation)
-      const nextReport = {
+      const nextReport = mode === 'contact' ? {
+        ...currentReport,
+        contactName: customer.contact_name ?? '',
+        contactEmail: customer.contact_email ?? '',
+        contactPhone: customer.contact_phone ?? '',
+      } : {
         ...currentReport,
         customer: `Customer: ${customer.customer_name}`,
         customerAddress: customer.customer_address ? `Customer Address: ${customer.customer_address}`
           : (sameLocation ? currentReport : blankReport).customerAddress,
         location: customer.customer_location ? `Location: ${customer.customer_location}`
           : (sameCustomer ? currentReport : blankReport).location,
-        contactName: customer.contact_name ?? (sameContact ? currentReport : blankReport).contactName,
-        contactEmail: customer.contact_email ?? (sameContact ? currentReport : blankReport).contactEmail,
-        contactPhone: customer.contact_phone ?? (sameContact ? currentReport : blankReport).contactPhone,
         msaCustomerNumber: customer.customer_number,
       }
       window.localStorage.setItem(storageKey, JSON.stringify(nextReport))
