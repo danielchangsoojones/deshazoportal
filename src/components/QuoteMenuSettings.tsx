@@ -7,18 +7,26 @@ const buttonClass = 'rounded-lg bg-[var(--deshazo-blue)] px-4 py-2 text-sm font-
 const iconButtonClass = 'inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--deshazo-border)] disabled:opacity-50'
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
+function customerOptionLabel(customer: QuoteMenuCustomer) {
+  return customer.customer_name
+    ? `${customer.customer_name} (${customer.customer_number})`
+    : customer.customer_number
+}
+
 export default function QuoteMenuSettings({ userId }: { userId: string }) {
-  const [kind, setKind] = useState<'standard' | 'msa' | null>(null)
+  const [kind, setKind] = useState<'new' | 'standard' | 'msa' | null>(null)
   const [editing, setEditing] = useState<InspectionMenuItem | QuoteMsaItem | null>(null)
   const [customerQuery, setCustomerQuery] = useState('')
-  const [customers, setCustomers] = useState<QuoteMenuCustomer[]>([])
   const [customer, setCustomer] = useState<QuoteMenuCustomer | null>(null)
   const [standard, setStandard] = useState<InspectionMenuItem[]>([])
   const [msas, setMsas] = useState<QuoteMsaItem[]>([])
   const [filter, setFilter] = useState('')
   const [loading, setLoading] = useState(true)
-  const [searching, setSearching] = useState(false)
-  const [customerSearched, setCustomerSearched] = useState(false)
+  const [customerLookup, setCustomerLookup] = useState<{
+    query: string
+    customers: QuoteMenuCustomer[]
+    error?: string
+  } | null>(null)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [listError, setListError] = useState('')
@@ -39,30 +47,39 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
     return () => { active = false }
   }, [revision])
 
+  const customerSearch = customer ? '' : customerQuery.trim()
+  const canChooseCustomer = kind === 'new' || kind === 'msa'
+
+  useEffect(() => {
+    if (!canChooseCustomer || !customerSearch) return
+    let active = true
+    const timer = window.setTimeout(() => {
+      findQuoteMenuCustomers(customerSearch)
+        .then((customers) => {
+          if (active) setCustomerLookup({ query: customerSearch, customers })
+        })
+        .catch((error: unknown) => {
+          if (active) setCustomerLookup({
+            query: customerSearch,
+            customers: [],
+            error: error instanceof Error ? error.message : 'Customer search failed.',
+          })
+        })
+    }, 250)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [canChooseCustomer, customerSearch])
+
   function openForm(nextKind: typeof kind, existing: InspectionMenuItem | QuoteMsaItem | null = null) {
     setEditing(existing)
     setKind(nextKind)
     setCustomer(existing && 'customerNumber' in existing ? { customer_number: existing.customerNumber, customer_name: '' } : null)
-    setCustomers([])
-    setCustomerQuery('')
-    setCustomerSearched(false)
+    setCustomerLookup(null)
+    setCustomerQuery(existing && 'customerNumber' in existing ? existing.customerNumber : '')
     setFormError('')
     setNotice('')
-  }
-
-  async function searchCustomers(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSearching(true)
-    setFormError('')
-    setCustomers([])
-    try {
-      setCustomers(await findQuoteMenuCustomers(customerQuery))
-      setCustomerSearched(true)
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Customer search failed.')
-    } finally {
-      setSearching(false)
-    }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -81,11 +98,15 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
       setFormError('Enter an item name and description.')
       return
     }
+    if (canChooseCustomer && !customer && customerQuery.trim()) {
+      setFormError('Choose a customer from the list or clear the Customer field.')
+      return
+    }
     setSaving(true)
     setFormError('')
     try {
-      if (kind === 'msa') {
-        if (!customer) throw new Error('Select a customer for the MSA item.')
+      if (kind === 'msa' && !customer) throw new Error('Select a customer for the MSA item.')
+      if (customer) {
         await saveQuoteMsaItem(item, customer.customer_number)
       } else {
         await saveInspectionMenuItem(item)
@@ -125,7 +146,9 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
     }
   }
 
-  const busy = saving || searching || deletingId !== null
+  const lookup = customerLookup?.query === customerSearch ? customerLookup : null
+  const customerOptions = lookup?.customers ?? []
+  const busy = saving || deletingId !== null
   const query = filter.trim().toLowerCase()
   const rows = [...msas, ...standard].filter((item) => (
     [item.label, item.description, 'customerNumber' in item ? item.customerNumber : ''].some((value) => String(value).toLowerCase().includes(query))
@@ -135,40 +158,39 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
     <section className="mx-auto max-w-6xl space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <h1 className="text-[28px] font-extrabold">Menu items Settings</h1>
-        <div className="flex gap-2" aria-label="Add menu item">
-          <button className={buttonClass} type="button" disabled={busy} onClick={() => openForm('standard')}>Add New Item</button>
-          <button className={buttonClass} type="button" disabled={busy} onClick={() => openForm('msa')}>Add MSA Item</button>
-        </div>
+        <button className={buttonClass} type="button" disabled={busy} onClick={() => openForm('new')}>Add New Item</button>
       </header>
       {notice && <p role="status">{notice}</p>}
       {kind && (
         <section className="space-y-4 rounded-xl border border-[var(--deshazo-border)] bg-white p-5">
           <h2 className="text-lg font-bold">{kind === 'msa' ? (editing ? 'Edit MSA Item' : 'New MSA Item') : (editing ? 'Edit Menu Item' : 'New Menu Item')}</h2>
-          {kind === 'msa' && (
-            <>
-              <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => void searchCustomers(event)}>
-                <label className="min-w-56 flex-1 text-sm font-semibold">Find a customer
-                  <input className={inputClass} value={customerQuery} maxLength={200} onChange={(event) => setCustomerQuery(event.target.value)} placeholder="Name or customer number" />
-                </label>
-                <button className={buttonClass} disabled={busy || !customerQuery.trim()}>{searching ? 'Searching…' : 'Search'}</button>
-              </form>
-              {customers.length > 0 && (
-                <ul className="max-h-52 overflow-auto rounded-lg border border-[var(--deshazo-border)]">
-                  {customers.map((option) => (
-                    <li key={option.customer_number}>
-                      <button type="button" disabled={saving} className="w-full px-3 py-2 text-left text-sm hover:bg-blue-50"
-                        onClick={() => { setCustomer(option); setCustomers([]); setCustomerSearched(false); setFormError('') }}>
-                        {option.customer_name} ({option.customer_number})
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {customerSearched && customers.length === 0 && <p>No customers found.</p>}
-              {customer && <p className="text-sm">Selected customer <strong>{customer.customer_name || customer.customer_number}{customer.customer_name ? ` (${customer.customer_number})` : ''}</strong></p>}
-            </>
-          )}
           <form key={editing?.id ?? kind} className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => void save(event)}>
+            {canChooseCustomer && (
+              <>
+                <label className="text-sm font-semibold sm:col-span-2">Customer{kind === 'new' ? ' (optional)' : ''}
+                  <input className={inputClass} value={customerQuery} maxLength={200}
+                    list="quote-menu-customers" autoComplete="off" disabled={busy} required={kind === 'msa'}
+                    onChange={(event) => {
+                      const nextValue = event.target.value
+                      const selected = customerOptions.find((option) => customerOptionLabel(option) === nextValue)
+                      setCustomer(selected ?? null)
+                      setCustomerQuery(nextValue)
+                      setFormError('')
+                    }}
+                    placeholder="Search by name or customer number" />
+                  <datalist id="quote-menu-customers">
+                    {customerOptions.map((option) => (
+                      <option key={option.customer_number} value={customerOptionLabel(option)} />
+                    ))}
+                  </datalist>
+                </label>
+                {customerSearch && !lookup && <p role="status" className="text-sm sm:col-span-2">Searching customers…</p>}
+                {lookup?.error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{lookup.error}</p>}
+                {lookup && !lookup.error && customerOptions.length === 0 && (
+                  <p role="status" className="text-sm sm:col-span-2">No customers found.</p>
+                )}
+              </>
+            )}
             <label className="text-sm font-semibold sm:col-span-2">Item name
               <input className={inputClass} name="label" defaultValue={editing?.label} required />
             </label>
@@ -198,12 +220,14 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
         {!loading && !listError && rows.length === 0 && <p>No menu items found.</p>}
         {rows.length > 0 && (
           <table className="w-full min-w-[640px] text-left text-sm">
-            <thead><tr className="border-b"><th className="py-2">Item</th><th>Customer number</th><th>Internal cost</th><th>Customer price</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <thead><tr className="border-b"><th className="py-2">Item</th><th>Customer</th><th>Internal cost</th><th>Customer price</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {rows.map((item) => (
                 <tr key={item.id} className="border-b border-[var(--deshazo-border)]">
                   <td className="py-2 pr-4"><strong>{item.label}</strong><p>{item.description}</p></td>
-                  <td>{'customerNumber' in item ? String(item.customerNumber) : 'Standard item'}</td>
+                  <td>{'customerNumber' in item ? item.customerNumber : (
+                    <span><span aria-hidden="true">—</span><span className="sr-only">No customer</span></span>
+                  )}</td>
                   <td>{money.format(Number(item.internalCost ?? item.rate))}</td>
                   <td>{money.format(Number(item.customerPrice ?? item.rate))}</td>
                   <td>{item.userId === userId && item.id ? (
