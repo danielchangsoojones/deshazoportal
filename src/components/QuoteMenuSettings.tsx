@@ -1,18 +1,13 @@
+import QuoteMenuCustomerPicker from './QuoteMenuCustomerPicker'
 import { ProfileBranchPicker } from './ProfileBranchPicker'
 import { useEffect, useState, type FormEvent } from 'react'
 import { deleteInspectionMenuItem, saveInspectionMenuItem, getInspectionMenuItems, type InspectionMenuItem } from '../lib/inspectionMenuItems'
-import { deleteQuoteMsaItem, findQuoteMenuCustomers, getQuoteMsaItems, saveQuoteMsaItem, type QuoteMenuCustomer, type QuoteMsaItem } from '../lib/deshazoQuoteMsaItems'
+import { deleteQuoteMsaItem, getQuoteMsaItems, saveQuoteMsaItem, type QuoteMenuCustomer, type QuoteMsaItem } from '../lib/deshazoQuoteMsaItems'
 
 const inputClass = 'w-full rounded-lg border border-[var(--deshazo-border)] bg-white px-3 py-2 text-sm'
 const buttonClass = 'rounded-lg bg-[var(--deshazo-blue)] px-4 py-2 text-sm font-bold text-white disabled:opacity-50'
 const iconButtonClass = 'inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--deshazo-border)] disabled:opacity-50'
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
-
-function customerOptionLabel(customer: QuoteMenuCustomer) {
-  return customer.customer_name
-    ? `${customer.customer_name} (${customer.customer_number})`
-    : customer.customer_number
-}
 
 export default function QuoteMenuSettings({ userId }: { userId: string }) {
   const [kind, setKind] = useState<'new' | 'standard' | 'msa' | null>(null)
@@ -24,11 +19,6 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
   const [msas, setMsas] = useState<QuoteMsaItem[]>([])
   const [filter, setFilter] = useState('')
   const [loading, setLoading] = useState(true)
-  const [customerLookup, setCustomerLookup] = useState<{
-    query: string
-    customers: QuoteMenuCustomer[]
-    error?: string
-  } | null>(null)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [listError, setListError] = useState('')
@@ -49,37 +39,13 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
     return () => { active = false }
   }, [revision])
 
-  const customerSearch = customer ? '' : customerQuery.trim()
   const canChooseCustomer = kind === 'new' || kind === 'msa'
-
-  useEffect(() => {
-    if (!canChooseCustomer || !customerSearch) return
-    let active = true
-    const timer = window.setTimeout(() => {
-      findQuoteMenuCustomers(customerSearch)
-        .then((customers) => {
-          if (active) setCustomerLookup({ query: customerSearch, customers })
-        })
-        .catch((error: unknown) => {
-          if (active) setCustomerLookup({
-            query: customerSearch,
-            customers: [],
-            error: error instanceof Error ? error.message : 'Customer search failed.',
-          })
-        })
-    }, 250)
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [canChooseCustomer, customerSearch])
 
   function openForm(nextKind: typeof kind, existing: InspectionMenuItem | QuoteMsaItem | null = null) {
     setEditing(existing)
     setBranches(existing?.branches ?? [])
     setKind(nextKind)
     setCustomer(existing && 'customerNumber' in existing ? { customer_number: existing.customerNumber, customer_name: '' } : null)
-    setCustomerLookup(null)
     setCustomerQuery(existing && 'customerNumber' in existing ? existing.customerNumber : '')
     setFormError('')
     setNotice('')
@@ -150,8 +116,6 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
     }
   }
 
-  const lookup = customerLookup?.query === customerSearch ? customerLookup : null
-  const customerOptions = lookup?.customers ?? []
   const busy = saving || deletingId !== null
   const query = filter.trim().toLowerCase()
   const rows = [...msas, ...standard].filter((item) => (
@@ -170,31 +134,22 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
           <h2 className="text-lg font-bold">{kind === 'msa' ? (editing ? 'Edit MSA Item' : 'New MSA Item') : (editing ? 'Edit Menu Item' : 'New Menu Item')}</h2>
           <form key={editing?.id ?? kind} className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => void save(event)}>
             {canChooseCustomer && (
-              <>
-                <label className="text-sm font-semibold sm:col-span-2">Customer{kind === 'new' ? ' (optional)' : ''}
-                  <input className={inputClass} value={customerQuery} maxLength={200}
-                    list="quote-menu-customers" autoComplete="off" disabled={busy} required={kind === 'msa'}
-                    onChange={(event) => {
-                      const nextValue = event.target.value
-                      const selected = customerOptions.find((option) => customerOptionLabel(option) === nextValue)
-                      if (selected?.customer_number !== customer?.customer_number) setBranches([])
-                      setCustomer(selected ?? null)
-                      setCustomerQuery(nextValue)
-                      setFormError('')
-                    }}
-                    placeholder="Search by name or customer number" />
-                  <datalist id="quote-menu-customers">
-                    {customerOptions.map((option) => (
-                      <option key={option.customer_number} value={customerOptionLabel(option)} />
-                    ))}
-                  </datalist>
-                </label>
-                {customerSearch && !lookup && <p role="status" className="text-sm sm:col-span-2">Searching customers…</p>}
-                {lookup?.error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{lookup.error}</p>}
-                {lookup && !lookup.error && customerOptions.length === 0 && (
-                  <p role="status" className="text-sm sm:col-span-2">No customers found.</p>
-                )}
-              </>
+              <div className="sm:col-span-2">
+                <QuoteMenuCustomerPicker
+                  label={kind === 'new' ? 'Customer (optional)' : 'Customer'}
+                  emptyLabel={kind === 'new' ? 'No customer' : 'Select a customer'}
+                  allowEmpty={kind === 'new'}
+                  customer={customer}
+                  input={customerQuery}
+                  disabled={busy}
+                  onChange={(selected, input) => {
+                    if (selected?.customer_number !== customer?.customer_number) setBranches([])
+                    setCustomer(selected)
+                    setCustomerQuery(input)
+                    setFormError('')
+                  }}
+                />
+              </div>
             )}
             {customer && (
               <div className="sm:col-span-2">

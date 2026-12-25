@@ -24,6 +24,15 @@ export async function findQuoteMenuCustomers(query: string, exact = false) {
   return data as QuoteMenuCustomer[]
 }
 
+export async function listQuoteMenuCustomers(query: string, offset: number) {
+  const { data, error } = await requireSupabase().rpc('list_deshazo_quote_menu_customers', {
+    p_query: query.trim(),
+    p_offset: offset,
+  })
+  if (error) throw new Error(error.message)
+  return data as QuoteMenuCustomer[]
+}
+
 export async function getQuoteMsaItems(customerNumber?: string) {
   const client = requireSupabase()
   const items: QuoteMsaItem[] = []

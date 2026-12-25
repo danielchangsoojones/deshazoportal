@@ -9,11 +9,12 @@ type ProfileBranchPickerProps = {
   onChange: (branches: string[]) => void
   disabled: boolean
   label?: string
+  placeholder?: string
   single?: boolean
   customerNumber?: string
 }
 
-export function ProfileBranchPicker({ value, onChange, disabled, label = 'Assigned branches', single = false, customerNumber }: ProfileBranchPickerProps) {
+export function ProfileBranchPicker({ value, onChange, disabled, label = 'Assigned branches', single = false, customerNumber, placeholder = 'Search by branch number or name' }: ProfileBranchPickerProps) {
   const inputId = useId()
   const resultsId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -90,7 +91,7 @@ export function ProfileBranchPicker({ value, onChange, disabled, label = 'Assign
         id={inputId}
         type="search"
         value={query}
-        placeholder="Search by branch number or name"
+        placeholder={placeholder}
         autoComplete="off"
         aria-controls={open ? resultsId : undefined}
         disabled={disabled}

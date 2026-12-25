@@ -1,5 +1,7 @@
+import QuoteMenuCustomerPicker from '../components/QuoteMenuCustomerPicker'
 import QuoteCustomerLookup, { type QuoteCustomer, type QuoteCustomerSearchMode } from '../components/QuoteCustomerLookup'
-import { getQuoteMenuCustomerName } from '../lib/deshazoQuoteMsaItems'
+import { ProfileBranchPicker } from '../components/ProfileBranchPicker'
+import { getQuoteMenuCustomerName, getQuoteMsaItems, type QuoteMenuCustomer, type QuoteMsaItem } from '../lib/deshazoQuoteMsaItems'
 import { useQuoteMsaMenu } from '../lib/useQuoteMsaMenu'
 import { withQuoteBranchHeader } from '../lib/quoteBranches'
 import { defaultInspectionBranchNotes } from '../lib/defaultInspectionBranchNotes'
@@ -13,7 +15,6 @@ import {
   dedupeImportedMenuItems,
   deleteInspectionMenuItem,
   getInspectionMenuItems,
-  getInspectionMenuItemBranches,
   normalizeDNumbers,
   searchInspectionMenuItems,
   upsertInspectionMenuItems,
@@ -921,13 +922,6 @@ const syncReportSummaryCraneContext = (
     summary: insertReportSummaryCraneContext(summaryWithoutStaleContext, nextReport),
   }
 }
-
-const formatBranchLabel = (branch: string) =>
-  branch
-    .trim()
-    .replace(/^branch[_\s-]*/i, 'Branch ')
-    .replace(/[_-]+/g, ' ')
-    .replace(/\s+/g, ' ')
 
 const getNormalizedColumnDNumber = (value: string) => {
   const withoutLabel = removeReportValueLabel(value)
@@ -3676,7 +3670,10 @@ export default function EditableInspectionReport({
   const [relatedDocumentsOpen, setRelatedDocumentsOpen] = useState(false)
   const [pagePdfDragActive, setPagePdfDragActive] = useState(false)
   const [menuSearch, setMenuSearch] = useState('')
-  const [menuSearchBranchScope, setMenuSearchBranchScope] = useState<'branches' | 'all'>('branches')
+  const [menuCustomerInput, setMenuCustomerInput] = useState('')
+  const [menuCustomer, setMenuCustomer] = useState<QuoteMenuCustomer | null>(null)
+  const [menuMsaCatalog, setMenuMsaCatalog] = useState<QuoteMsaItem[] | null>(null)
+  const [menuMsaCatalogError, setMenuMsaCatalogError] = useState('')
   const [menuSearchBranches, setMenuSearchBranches] = useState<string[]>([])
   const [menuSearchSections, setMenuSearchSections] = useState<InspectionMenuItemSection[] | null>(null)
   const [menuSearchLoading, setMenuSearchLoading] = useState(false)
@@ -4003,13 +4000,6 @@ export default function EditableInspectionReport({
     }
   }, [isJobEditMode, jobEditItemIdsKey, jobEditQuoteItemsById])
 
-  const menuSearchBranchesLabel = useMemo(
-    () =>
-      menuSearchBranches.length > 0
-        ? `Your Branches (${menuSearchBranches.map(formatBranchLabel).join(', ')})`
-        : 'Your Branches',
-    [menuSearchBranches],
-  )
   const normalizedCurrentJobNumber = useMemo(
     () => (currentJobNumber === '---' ? '' : currentJobNumber.trim()),
     [currentJobNumber],
@@ -4219,21 +4209,50 @@ export default function EditableInspectionReport({
     isConfigured ? getQuoteMenuCustomerName(report.customer) : '',
     report.msaCustomerNumber ?? '',
   )
-  const visibleMenuItemSections = useMemo(() => {
-    const searchValue = menuSearch.trim().toLowerCase()
-    const sourceSections = searchValue ? (menuSearchSections ?? []) : menuItemSections
-    const sections = normalizeMenuItemSections(sourceSections)
-    const msaItems = quoteMsaMenu.items.filter((item) =>
-      !searchValue || [item.label, item.description, item.internalCost, item.customerPrice]
-        .some((value) => value?.toLowerCase().includes(searchValue)),
-    )
-    return [{ ...sections[0], items: [...msaItems, ...sections[0].items] }]
-  }, [menuItemSections, menuSearch, menuSearchSections, quoteMsaMenu.items])
+  const menuSearchCustomer = menuCustomer?.customer_number ?? ''
+  const menuSearchValue = menuSearch.trim()
+  const menuSearchActive = Boolean(menuSearchValue || menuSearchCustomer || menuSearchBranches.length)
+  const loadMenuCatalog = isConfigured && menuSearchActive
 
   useEffect(() => {
-    const searchValue = menuSearch.trim()
+    if (!loadMenuCatalog) return
+    let active = true
+    let request = 0
+    const load = () => {
+      const currentRequest = ++request
+      getQuoteMsaItems()
+        .then((items) => {
+          if (!active || currentRequest !== request) return
+          setMenuMsaCatalog(items)
+          setMenuMsaCatalogError('')
+        })
+        .catch(() => {
+          if (active && currentRequest === request) setMenuMsaCatalogError('Could not load customer-specific menu items.')
+        })
+    }
+    load()
+    window.addEventListener('focus', load)
+    return () => {
+      active = false
+      window.removeEventListener('focus', load)
+    }
+  }, [loadMenuCatalog])
 
-    if (!searchValue) {
+  const visibleMenuItemSections = useMemo(() => {
+    const searchValue = menuSearchValue.toLowerCase()
+    const sourceSections = menuSearchCustomer ? [] : menuSearchActive ? (menuSearchSections ?? []) : menuItemSections
+    const sections = normalizeMenuItemSections(sourceSections)
+    const msaItems = (menuSearchActive ? menuMsaCatalog ?? quoteMsaMenu.items : quoteMsaMenu.items).filter((item) =>
+      (!menuSearchCustomer || item.customerNumber === menuSearchCustomer)
+      && (!menuSearchBranches.length || item.branches?.some((branch) => menuSearchBranches.includes(branch)))
+      && (!searchValue || [item.label, item.description, item.internalCost, item.customerPrice]
+        .some((value) => value?.toLowerCase().includes(searchValue))),
+    )
+    return [{ ...sections[0], items: [...msaItems, ...sections[0].items] }]
+  }, [menuItemSections, menuMsaCatalog, menuSearchActive, menuSearchBranches, menuSearchCustomer, menuSearchSections, menuSearchValue, quoteMsaMenu.items])
+
+  useEffect(() => {
+    if (!menuSearchActive || menuSearchCustomer) {
       setMenuSearchSections(null)
       setMenuSearchLoading(false)
       setMenuSearchMessage('')
@@ -4249,20 +4268,14 @@ export default function EditableInspectionReport({
 
     let active = true
     setMenuSearchLoading(true)
-    setMenuSearchMessage('Searching menu items...')
-
+    setMenuSearchMessage('')
     const searchTimer = window.setTimeout(() => {
-      searchInspectionMenuItems(searchValue, menuSearchBranchScope === 'branches' ? menuSearchBranches : undefined)
+      searchInspectionMenuItems(menuSearchValue, menuSearchBranches)
         .then((savedMenu) => {
-          if (!active) return
-
-          const nextSections = normalizeMenuItemSections(savedMenu?.menuSections ?? [])
-          setMenuSearchSections(nextSections)
-          setMenuSearchMessage('')
+          if (active) setMenuSearchSections(normalizeMenuItemSections(savedMenu?.menuSections ?? []))
         })
         .catch((error) => {
           if (!active) return
-
           setMenuSearchSections([])
           setMenuSearchMessage(error instanceof Error ? error.message : 'Menu item search failed.')
         })
@@ -4275,27 +4288,7 @@ export default function EditableInspectionReport({
       active = false
       window.clearTimeout(searchTimer)
     }
-  }, [currentCraneIdentifier, menuSearch, menuSearchBranches, menuSearchBranchScope])
-
-  useEffect(() => {
-    if (!isConfigured) {
-      setMenuSearchBranches([])
-      return
-    }
-
-    let active = true
-    getInspectionMenuItemBranches()
-      .then((branches) => {
-        if (active) setMenuSearchBranches(branches)
-      })
-      .catch(() => {
-        if (active) setMenuSearchBranches([])
-      })
-
-    return () => {
-      active = false
-    }
-  }, [])
+  }, [currentCraneIdentifier, menuSearchActive, menuSearchBranches, menuSearchCustomer, menuSearchValue])
 
   useEffect(() => {
     const sourceSections = menuSearchSections ?? menuItemSections
@@ -6922,19 +6915,42 @@ export default function EditableInspectionReport({
                     className="w-full rounded-md border border-[#cfd6e5] bg-white px-3 py-2 text-[13px] font-bold text-[#1f2430] outline-none transition placeholder:text-[#9aa2b2] focus:border-[#273f7a]"
                   />
                 </label>
-                <label className="mb-4 grid gap-1.5 text-[10px] font-black uppercase tracking-[0.04em] text-[#747b8a]">
-                  Search filter
-                  <select
-                    value={menuSearchBranchScope}
-                    onChange={(event) => setMenuSearchBranchScope(event.currentTarget.value === 'all' ? 'all' : 'branches')}
-                    className="w-full rounded-md border border-[#cfd6e5] bg-white px-3 py-2 text-[12px] font-black normal-case tracking-normal text-[#1f2430] outline-none transition focus:border-[#273f7a]"
-                  >
-                    <option value="branches">
-                      {menuSearchBranchesLabel}
-                    </option>
-                    <option value="all">All</option>
-                  </select>
-                </label>
+                <details className="mb-4 rounded-md border border-[#cfd6e5] bg-white px-3 py-2">
+                  <summary className="cursor-pointer text-xs font-bold text-[#273f7a]">
+                    Advanced filters{menuSearchCustomer || menuSearchBranches.length ? ' (active)' : ''}
+                  </summary>
+                  <div className="mt-3 space-y-3">
+                    <QuoteMenuCustomerPicker
+                      label="Customer"
+                      emptyLabel="All customers"
+                      customer={menuCustomer}
+                      input={menuCustomerInput}
+                      onChange={(customer, input) => {
+                        setMenuCustomer(customer)
+                        setMenuCustomerInput(input)
+                      }}
+                    />
+                    <ProfileBranchPicker
+                      key={menuSearchCustomer || 'all-customers'}
+                      customerNumber={menuSearchCustomer || undefined}
+                      label="Branch"
+                      placeholder={menuSearchBranches.length ? 'Find another branch' : 'All branches'}
+                      value={menuSearchBranches}
+                      onChange={setMenuSearchBranches}
+                      disabled={false}
+                    />
+                    {menuCustomerInput || menuSearchBranches.length ? (
+                      <button type="button" className="text-xs font-semibold text-[#273f7a]" onClick={() => {
+                        setMenuCustomer(null)
+                        setMenuCustomerInput('')
+                        setMenuSearchBranches([])
+                      }}>Clear filters</button>
+                    ) : null}
+                  </div>
+                </details>
+                {menuMsaCatalogError && menuSearchActive && (
+                  <p role="alert" className="mb-3 text-xs text-red-700">{menuMsaCatalogError}</p>
+                )}
                 {menuSearchMessage ? (
                   <p className="mb-3 rounded-md border border-[#dfe4ef] bg-white px-3 py-2 text-[11px] font-bold text-[#4d5360]">
                     {menuSearchMessage}
@@ -6958,13 +6974,13 @@ export default function EditableInspectionReport({
                 )}
                 {quoteMsaMenu.error && <p role="alert" className="mb-3 text-xs text-red-700">{quoteMsaMenu.error}</p>}
                 <div className="space-y-4">
-                  {menuSearchLoading ? (
+                  {menuSearchLoading || (menuSearchActive && loadMenuCatalog && !menuMsaCatalog && !menuMsaCatalogError) ? (
                     <div className="rounded-md border border-[#dfe4ef] bg-white px-3 py-4 text-center text-[12px] font-bold text-[#747b8a]">
                       Searching database...
                     </div>
                   ) : visibleMenuItemSections[0]?.items.length ? (
                       <div className="space-y-2">
-                        {!menuSearch.trim() && currentMenuDNumber ? (
+                        {!menuSearchActive && currentMenuDNumber ? (
                           <div className="rounded-md border border-[#dfe4ef] bg-[#f4f7ff] px-3 py-2">
                             <p className="text-[10px] font-black uppercase tracking-[0.08em] text-[#747b8a]">
                               D-number section
@@ -6975,19 +6991,21 @@ export default function EditableInspectionReport({
                         {visibleMenuItemSections[0].items.map((item) => {
                           const createdDateLabel = getMenuItemCreatedDateLabel(item)
                           const msaItem = 'customerNumber' in item
+                          const canDrag = !msaItem || item.customerNumber === quoteMsaMenu.customerNumber
                           const decayed = !msaItem && isMenuItemDecayed(item)
 
                           return (
                           <div
                             key={item.id ?? item.label}
-                            draggable
+                            draggable={canDrag}
                             onDragStart={(event) => {
                               event.dataTransfer.setData(menuItemDataTransferType, JSON.stringify(item))
                               event.dataTransfer.setData('text/plain', item.description)
                               event.dataTransfer.effectAllowed = 'copy'
                             }}
                             className={cx(
-                              'w-full cursor-grab rounded-md border px-3 py-2 text-left shadow-[0_8px_20px_-18px_rgba(31,36,48,0.45)] transition active:cursor-grabbing',
+                              'w-full rounded-md border px-3 py-2 text-left shadow-[0_8px_20px_-18px_rgba(31,36,48,0.45)] transition',
+                              canDrag && 'cursor-grab active:cursor-grabbing',
                               decayed
                                 ? 'border-[#9f7430] bg-[#f2dda1] shadow-[inset_0_0_0_1px_rgba(93,61,20,0.16),inset_0_0_26px_rgba(112,72,22,0.22),0_8px_20px_-18px_rgba(31,36,48,0.45)] hover:border-[#7f5722] hover:bg-[#efd48b]'
                                 : 'border-[#dde3ef] bg-white hover:border-[#9bb0dc] hover:bg-[#f5f7ff]',
@@ -7021,6 +7039,11 @@ export default function EditableInspectionReport({
                               <span>Internal {formatMoney(parseMoney(item.internalCost ?? item.rate))}</span>
                               <span>Customer {formatMoney(parseMoney(item.customerPrice ?? item.rate))}</span>
                             </span>
+                            {msaItem && menuSearchActive && (
+                              <span className="mt-1 block text-xs text-[#4d5360]">
+                                Customer {String(item.customerNumber)}{canDrag ? '' : ' · View only for this quote'}
+                              </span>
+                            )}
                             {createdDateLabel ? (
                               <span className={cx('mt-1 block text-[10px] font-black uppercase', decayed ? 'text-[#9a6a12]' : 'text-[#8a92a3]')}>
                                 Created at {createdDateLabel}

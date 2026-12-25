@@ -285,11 +285,6 @@ function parseRateSearchValue(searchValue: string) {
   return Number(normalizedValue)
 }
 
-export async function getInspectionMenuItemBranches() {
-  const userId = await getCurrentUserId()
-  return getCurrentUserBranches(userId)
-}
-
 function applyMenuItemBranchFilter<Query extends { overlaps: (column: string, values: string[]) => Query }>(
   query: Query,
   branches?: string[],
@@ -305,7 +300,7 @@ export async function searchInspectionMenuItems(searchValue: string, branches?: 
 
   const userId = await getCurrentUserId()
   const normalizedSearchValue = searchValue.trim()
-  if (!normalizedSearchValue) return null
+  if (!normalizedSearchValue && !branches?.length) return null
 
   const likeSearchValue = `%${normalizedSearchValue}%`
   const rateSearchValue = parseRateSearchValue(normalizedSearchValue)
@@ -377,7 +372,9 @@ export async function searchInspectionMenuItems(searchValue: string, branches?: 
         .order('label', { ascending: true })
         .limit(searchLimit)
 
-  const results = await Promise.all([labelSearch, descriptionSearch, rateSearch, internalCostSearch, customerPriceSearch])
+  const results = await Promise.all(normalizedSearchValue
+    ? [labelSearch, descriptionSearch, rateSearch, internalCostSearch, customerPriceSearch]
+    : [labelSearch])
   const error = results.find((result) => result.error)?.error
   if (error) {
     throw new Error(error.message)
