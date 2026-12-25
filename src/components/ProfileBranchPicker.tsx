@@ -10,9 +10,10 @@ type ProfileBranchPickerProps = {
   disabled: boolean
   label?: string
   single?: boolean
+  customerNumber?: string
 }
 
-export function ProfileBranchPicker({ value, onChange, disabled, label = 'Assigned branches', single = false }: ProfileBranchPickerProps) {
+export function ProfileBranchPicker({ value, onChange, disabled, label = 'Assigned branches', single = false, customerNumber }: ProfileBranchPickerProps) {
   const inputId = useId()
   const resultsId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -28,13 +29,16 @@ export function ProfileBranchPicker({ value, onChange, disabled, label = 'Assign
     }
 
     let active = true
-    void supabase.rpc('list_deshazo_profile_branches').then(({ data, error }) => {
+    const request = customerNumber
+      ? supabase.rpc('list_deshazo_quote_menu_customer_branches', { p_customer_number: customerNumber })
+      : supabase.rpc('list_deshazo_profile_branches')
+    void request.then(({ data, error }) => {
       if (!active) return
       if (error) setFailed(true)
       else setOptions(data ?? [])
     })
     return () => { active = false }
-  }, [])
+  }, [customerNumber])
 
   const selectedCodes = new Set(value.map(normalizeQuoteBranchCode))
   const search = query.trim().toLowerCase()
@@ -101,9 +105,9 @@ export function ProfileBranchPicker({ value, onChange, disabled, label = 'Assign
             event.stopPropagation()
             setOpen(false)
           }
-          if (event.key === 'Enter' && open && matches.length === 1) {
+          if (event.key === 'Enter' && open) {
             event.preventDefault()
-            selectBranch(matches[0].code)
+            if (matches.length === 1) selectBranch(matches[0].code)
           }
         }}
         className="h-10 w-full rounded-xl border border-[var(--deshazo-border)] bg-white px-3 text-sm outline-none focus:border-[var(--deshazo-blue)]"

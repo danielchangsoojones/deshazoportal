@@ -30,7 +30,7 @@ export async function getQuoteMsaItems(customerNumber?: string) {
   const pageSize = 100
   for (let offset = 0; ; offset += pageSize) {
     const query = client.from('deshazo_quote_msa_items')
-      .select('id, user_id, customer_number, label, description, internal_cost, customer_price, created_at')
+      .select('id, user_id, customer_number, label, description, internal_cost, customer_price, branches, created_at')
       .order('created_at', { ascending: false }).order('id')
       .range(offset, offset + pageSize - 1)
     const { data, error } = await (customerNumber ? query.eq('customer_number', customerNumber) : query)
@@ -39,6 +39,7 @@ export async function getQuoteMsaItems(customerNumber?: string) {
       id: String(row.id),
       userId: String(row.user_id),
       customerNumber: String(row.customer_number),
+      branches: row.branches,
       label: String(row.label),
       description: String(row.description),
       rate: String(row.internal_cost),
@@ -54,6 +55,7 @@ export async function saveQuoteMsaItem(item: InspectionMenuItem, customerNumber:
   const table = requireSupabase().from('deshazo_quote_msa_items')
   const fields = {
     customer_number: customerNumber,
+    ...(item.branches && { branches: item.branches }),
     label: item.label,
     description: item.description,
     internal_cost: item.internalCost ?? item.rate,
