@@ -491,9 +491,10 @@ export async function deleteInspectionMenuItem(menuItemId: string) {
 export async function saveInspectionMenuItem(item: InspectionMenuItem) {
   if (!supabase) throw new Error('Supabase is not configured.')
   const userId = await getCurrentUserId()
+  const branches = await getCurrentUserBranches(userId)
   const id = createMenuItemId()
   if (!id) throw new Error('Could not create the menu item ID.')
-  const [row] = flattenMenuSections(userId, id, [], [{ title: 'Menu Items', items: [item] }])
+  const [row] = flattenMenuSections(userId, id, branches, [{ title: 'Menu Items', items: [item] }])
   const table = supabase.from('editable_inspection_menu_items')
   const { error } = item.id
     ? await table.update({

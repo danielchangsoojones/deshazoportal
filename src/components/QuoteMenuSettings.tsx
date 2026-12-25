@@ -1,4 +1,3 @@
-import { ProfileBranchPicker } from './ProfileBranchPicker'
 import { useEffect, useState, type FormEvent } from 'react'
 import { deleteInspectionMenuItem, saveInspectionMenuItem, getInspectionMenuItems, type InspectionMenuItem } from '../lib/inspectionMenuItems'
 import { deleteQuoteMsaItem, findQuoteMenuCustomers, getQuoteMsaItems, saveQuoteMsaItem, type QuoteMenuCustomer, type QuoteMsaItem } from '../lib/deshazoQuoteMsaItems'
@@ -17,7 +16,6 @@ function customerOptionLabel(customer: QuoteMenuCustomer) {
 export default function QuoteMenuSettings({ userId }: { userId: string }) {
   const [kind, setKind] = useState<'new' | 'standard' | 'msa' | null>(null)
   const [editing, setEditing] = useState<InspectionMenuItem | QuoteMsaItem | null>(null)
-  const [branches, setBranches] = useState<string[]>([])
   const [customerQuery, setCustomerQuery] = useState('')
   const [customer, setCustomer] = useState<QuoteMenuCustomer | null>(null)
   const [standard, setStandard] = useState<InspectionMenuItem[]>([])
@@ -76,7 +74,6 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
 
   function openForm(nextKind: typeof kind, existing: InspectionMenuItem | QuoteMsaItem | null = null) {
     setEditing(existing)
-    setBranches(existing?.branches ?? [])
     setKind(nextKind)
     setCustomer(existing && 'customerNumber' in existing ? { customer_number: existing.customerNumber, customer_name: '' } : null)
     setCustomerLookup(null)
@@ -91,7 +88,6 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
     const value = (name: string) => String(fields.get(name) ?? '').trim()
     const item: InspectionMenuItem = {
       id: editing?.id,
-      ...(customer && { branches }),
       label: value('label'),
       description: value('description'),
       rate: value('internalCost'),
@@ -177,7 +173,6 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
                     onChange={(event) => {
                       const nextValue = event.target.value
                       const selected = customerOptions.find((option) => customerOptionLabel(option) === nextValue)
-                      if (selected?.customer_number !== customer?.customer_number) setBranches([])
                       setCustomer(selected ?? null)
                       setCustomerQuery(nextValue)
                       setFormError('')
@@ -195,12 +190,6 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
                   <p role="status" className="text-sm sm:col-span-2">No customers found.</p>
                 )}
               </>
-            )}
-            {customer && (
-              <div className="sm:col-span-2">
-                <ProfileBranchPicker key={customer.customer_number} customerNumber={customer.customer_number}
-                  label="Branches (optional)" value={branches} onChange={setBranches} disabled={busy} />
-              </div>
             )}
             <label className="text-sm font-semibold sm:col-span-2">Item name
               <input className={inputClass} name="label" defaultValue={editing?.label} required />
@@ -236,7 +225,7 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
               {rows.map((item) => (
                 <tr key={item.id} className="border-b border-[var(--deshazo-border)]">
                   <td className="py-2 pr-4"><strong>{item.label}</strong><p>{item.description}</p></td>
-                  <td>{'customerNumber' in item ? String(item.customerNumber) : (
+                  <td>{'customerNumber' in item ? item.customerNumber : (
                     <span><span aria-hidden="true">—</span><span className="sr-only">No customer</span></span>
                   )}</td>
                   <td>{money.format(Number(item.internalCost ?? item.rate))}</td>
