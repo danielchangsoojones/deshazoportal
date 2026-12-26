@@ -15,6 +15,7 @@ export type InspectionMenuItem = {
   sourceDocumentName?: string | null
   sourceDocumentBucket?: string | null
   sourceDocumentFilePath?: string | null
+  managedInSettings?: boolean
   branches?: string[]
   dNumbers?: string[]
 }
@@ -42,6 +43,7 @@ type EditableInspectionMenuItemsRow = {
   source_document_name: string | null
   source_document_bucket: string | null
   source_document_file_path: string | null
+  managed_in_settings: boolean
   branches: string[] | null
   d_numbers: string[] | null
   display_order: number
@@ -80,6 +82,7 @@ const inspectionMenuItemsSelect = `
   source_document_name,
   source_document_bucket,
   source_document_file_path,
+  managed_in_settings,
   branches,
   d_numbers,
   display_order,
@@ -117,6 +120,7 @@ function mapMenuItemsRows(userId: string, rows: EditableInspectionMenuItemsRow[]
       sourceDocumentName: row.source_document_name,
       sourceDocumentBucket: row.source_document_bucket,
       sourceDocumentFilePath: row.source_document_file_path,
+      managedInSettings: row.managed_in_settings,
       branches: row.branches ?? [],
       dNumbers: row.d_numbers ?? [],
     })
@@ -490,7 +494,7 @@ export async function saveInspectionMenuItem(item: InspectionMenuItem) {
   const userId = await getCurrentUserId()
   const id = createMenuItemId()
   if (!id) throw new Error('Could not create the menu item ID.')
-  const [row] = flattenMenuSections(userId, id, [], [{ title: 'Menu Items', items: [item] }])
+  const [row] = flattenMenuSections(userId, id, item.branches ?? [], [{ title: 'Menu Items', items: [item] }])
   const table = supabase.from('editable_inspection_menu_items')
   const { error } = item.id
     ? await table.update({
@@ -499,6 +503,7 @@ export async function saveInspectionMenuItem(item: InspectionMenuItem) {
         rate: row.rate,
         internal_cost: row.internal_cost,
         customer_price: row.customer_price,
+        ...(item.branches && { branches: row.branches }),
       }).eq('id', item.id).eq('user_id', userId).select('id').single()
     : await table.insert({ ...row, managed_in_settings: true })
   if (error) throw new Error(error.message)

@@ -4205,10 +4205,18 @@ export default function EditableInspectionReport({
     () => relatedDocuments.filter((document) => !originalInspectionDocumentNames.has(document.name)),
     [relatedDocuments],
   )
+  const quoteCustomerName = getQuoteMenuCustomerName(report.customer)
   const quoteMsaMenu = useQuoteMsaMenu(
-    isConfigured ? getQuoteMenuCustomerName(report.customer) : '',
+    isConfigured ? quoteCustomerName : '',
     report.msaCustomerNumber ?? '',
   )
+  const currentQuoteCustomerNumber = report.msaCustomerNumber || quoteMsaMenu.customerNumber
+  const currentQuoteCustomer = currentQuoteCustomerNumber
+    ? quoteMsaMenu.customers.find((customer) => customer.customer_number === currentQuoteCustomerNumber) ?? {
+      customer_number: currentQuoteCustomerNumber,
+      customer_name: quoteCustomerName,
+    }
+    : undefined
   const menuSearchCustomer = menuCustomer?.customer_number ?? ''
   const menuSearchValue = menuSearch.trim()
   const menuSearchActive = Boolean(menuSearchValue || menuSearchCustomer || menuSearchBranches.length)
@@ -6924,6 +6932,7 @@ export default function EditableInspectionReport({
                       label="Customer"
                       emptyLabel="All customers"
                       customer={menuCustomer}
+                      currentCustomer={currentQuoteCustomer}
                       input={menuCustomerInput}
                       onChange={(customer, input) => {
                         setMenuCustomer(customer)
@@ -6931,9 +6940,7 @@ export default function EditableInspectionReport({
                       }}
                     />
                     <ProfileBranchPicker
-                      key={menuSearchCustomer || 'all-customers'}
-                      customerNumber={menuSearchCustomer || undefined}
-                      label="Branch"
+                      label="DeShazo branches"
                       placeholder={menuSearchBranches.length ? 'Find another branch' : 'All branches'}
                       value={menuSearchBranches}
                       onChange={setMenuSearchBranches}

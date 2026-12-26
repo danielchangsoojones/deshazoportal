@@ -40,6 +40,7 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
   }, [revision])
 
   const canChooseCustomer = kind === 'new' || kind === 'msa'
+  const canChooseBranches = canChooseCustomer || editing?.managedInSettings
 
   function openForm(nextKind: typeof kind, existing: InspectionMenuItem | QuoteMsaItem | null = null) {
     setEditing(existing)
@@ -57,7 +58,7 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
     const value = (name: string) => String(fields.get(name) ?? '').trim()
     const item: InspectionMenuItem = {
       id: editing?.id,
-      ...(customer && { branches }),
+      ...(canChooseBranches && { branches }),
       label: value('label'),
       description: value('description'),
       rate: value('internalCost'),
@@ -143,7 +144,6 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
                   input={customerQuery}
                   disabled={busy}
                   onChange={(selected, input) => {
-                    if (selected?.customer_number !== customer?.customer_number) setBranches([])
                     setCustomer(selected)
                     setCustomerQuery(input)
                     setFormError('')
@@ -151,10 +151,10 @@ export default function QuoteMenuSettings({ userId }: { userId: string }) {
                 />
               </div>
             )}
-            {customer && (
+            {canChooseBranches && (
               <div className="sm:col-span-2">
-                <ProfileBranchPicker key={customer.customer_number} customerNumber={customer.customer_number}
-                  label="Branches (optional)" value={branches} onChange={setBranches} disabled={busy} />
+                <ProfileBranchPicker
+                  label="DeShazo branches (optional)" value={branches} onChange={setBranches} disabled={busy} />
               </div>
             )}
             <label className="text-sm font-semibold sm:col-span-2">Item name

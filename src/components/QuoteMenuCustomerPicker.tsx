@@ -7,6 +7,7 @@ type Props = {
   label: string
   emptyLabel: string
   customer: QuoteMenuCustomer | null
+  currentCustomer?: QuoteMenuCustomer
   input: string
   onChange: (customer: QuoteMenuCustomer | null, input: string) => void
   disabled?: boolean
@@ -20,7 +21,7 @@ function customerLabel(customer: QuoteMenuCustomer) {
 }
 
 export default function QuoteMenuCustomerPicker({
-  label, emptyLabel, customer, input, onChange, disabled, allowEmpty = true,
+  label, emptyLabel, customer, currentCustomer, input, onChange, disabled, allowEmpty = true,
 }: Props) {
   const inputId = useId()
   const resultsId = useId()
@@ -36,6 +37,9 @@ export default function QuoteMenuCustomerPicker({
 
   const query = customer ? '' : input.trim()
   const results = lookup?.query === query && lookup.page === page ? lookup : null
+  const pinnedCustomer = query ? undefined : currentCustomer
+  const options = results?.customers.slice(0, pageSize)
+    .filter((option) => option.customer_number !== pinnedCustomer?.customer_number) ?? []
 
   useEffect(() => {
     if (!open || disabled) return
@@ -94,7 +98,14 @@ export default function QuoteMenuCustomerPicker({
             <button type="button" className="block w-full px-3 py-2 text-left font-semibold hover:bg-blue-50"
               onClick={() => choose(null)}>{emptyLabel}</button>
           )}
-          {results?.customers.slice(0, pageSize).map((option) => (
+          {pinnedCustomer && (
+            <button type="button" className="block w-full px-3 py-2 text-left font-semibold hover:bg-blue-50"
+              onClick={() => choose(pinnedCustomer)}>
+              {customerLabel(pinnedCustomer)}
+              <span className="ml-1 text-xs font-normal text-slate-600">(Current quote)</span>
+            </button>
+          )}
+          {options.map((option) => (
             <button key={option.customer_number} type="button"
               className="block w-full px-3 py-2 text-left hover:bg-blue-50"
               onClick={() => choose(option)}>{customerLabel(option)}</button>

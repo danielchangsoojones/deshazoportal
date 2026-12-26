@@ -11,10 +11,9 @@ type ProfileBranchPickerProps = {
   label?: string
   placeholder?: string
   single?: boolean
-  customerNumber?: string
 }
 
-export function ProfileBranchPicker({ value, onChange, disabled, label = 'Assigned branches', single = false, customerNumber, placeholder = 'Search by branch number or name' }: ProfileBranchPickerProps) {
+export function ProfileBranchPicker({ value, onChange, disabled, label = 'Assigned branches', single = false, placeholder = 'Search by branch number or name' }: ProfileBranchPickerProps) {
   const inputId = useId()
   const resultsId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -30,16 +29,13 @@ export function ProfileBranchPicker({ value, onChange, disabled, label = 'Assign
     }
 
     let active = true
-    const request = customerNumber
-      ? supabase.rpc('list_deshazo_quote_menu_customer_branches', { p_customer_number: customerNumber })
-      : supabase.rpc('list_deshazo_profile_branches')
-    void request.then(({ data, error }) => {
+    void supabase.rpc('list_deshazo_profile_branches').then(({ data, error }) => {
       if (!active) return
       if (error) setFailed(true)
       else setOptions(data ?? [])
     })
     return () => { active = false }
-  }, [customerNumber])
+  }, [])
 
   const selectedCodes = new Set(value.map(normalizeQuoteBranchCode))
   const search = query.trim().toLowerCase()
