@@ -38,8 +38,9 @@ export default function QuoteMenuCustomerPicker({
   const query = customer ? '' : input.trim()
   const results = lookup?.query === query && lookup.page === page ? lookup : null
   const pinnedCustomer = query ? undefined : currentCustomer
-  const options = results?.customers.slice(0, pageSize)
-    .filter((option) => option.customer_number !== pinnedCustomer?.customer_number) ?? []
+  const pageCustomers = results?.customers.slice(0, pageSize) ?? []
+  const options = pageCustomers.filter((option) => option.customer_number !== pinnedCustomer?.customer_number)
+  const hasNextPage = (results?.customers.length ?? 0) > pageSize
 
   useEffect(() => {
     if (!open || disabled) return
@@ -93,34 +94,50 @@ export default function QuoteMenuCustomerPicker({
         }}
       />
       {open && !disabled && (
-        <div id={resultsId} className="max-h-56 overflow-auto rounded-lg border border-[var(--deshazo-border)] bg-white text-sm">
-          {allowEmpty && (
-            <button type="button" className="block w-full px-3 py-2 text-left font-semibold hover:bg-blue-50"
-              onClick={() => choose(null)}>{emptyLabel}</button>
-          )}
-          {pinnedCustomer && (
-            <button type="button" className="block w-full px-3 py-2 text-left font-semibold hover:bg-blue-50"
-              onClick={() => choose(pinnedCustomer)}>
-              {customerLabel(pinnedCustomer)}
-              <span className="ml-1 text-xs font-normal text-slate-600">(Current quote)</span>
-            </button>
-          )}
-          {options.map((option) => (
-            <button key={option.customer_number} type="button"
-              className="block w-full px-3 py-2 text-left hover:bg-blue-50"
-              onClick={() => choose(option)}>{customerLabel(option)}</button>
-          ))}
-          {(!results || results.customers.length === 0) && (
-            <p role="status" className="px-3 py-2">
-              {results?.error ? 'Could not load customers.' : results ? 'No customers found.' : 'Loading customers…'}
-            </p>
-          )}
-          {(page > 0 || (results?.customers.length ?? 0) > pageSize) && (
-            <div className="flex gap-3 border-t px-3 py-2">
-              {page > 0 && <button type="button" className="font-semibold" onClick={() => setPage(page - 1)}>Previous</button>}
-              {(results?.customers.length ?? 0) > pageSize && (
-                <button type="button" className="font-semibold" onClick={() => setPage(page + 1)}>Next</button>
-              )}
+        <div
+          id={resultsId}
+          className="overflow-hidden rounded-lg border border-[var(--deshazo-border)] bg-white text-sm"
+          onMouseDown={(event) => {
+            // Some browsers blur the input before delivering a click to a button.
+            if (event.target instanceof Element && event.target.closest('button')) event.preventDefault()
+          }}
+        >
+          <div key={page} className="max-h-56 overflow-y-auto">
+            {allowEmpty && (
+              <button type="button" className="block w-full px-3 py-2 text-left font-semibold hover:bg-blue-50"
+                onClick={() => choose(null)}>{emptyLabel}</button>
+            )}
+            {pinnedCustomer && (
+              <button type="button" className="block w-full px-3 py-2 text-left font-semibold hover:bg-blue-50"
+                onClick={() => choose(pinnedCustomer)}>
+                {customerLabel(pinnedCustomer)}
+                <span className="ml-1 text-xs font-normal text-slate-600">(Current quote)</span>
+              </button>
+            )}
+            {options.map((option) => (
+              <button key={option.customer_number} type="button"
+                className="block w-full px-3 py-2 text-left hover:bg-blue-50"
+                onClick={() => choose(option)}>{customerLabel(option)}</button>
+            ))}
+            {(!results || results.customers.length === 0) && (
+              <p role="status" className="px-3 py-2">
+                {results?.error ? 'Could not load customers.' : results ? 'No customers found.' : 'Loading customers…'}
+              </p>
+            )}
+          </div>
+          {(page > 0 || hasNextPage) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-white px-3 py-2 text-xs">
+              <span role="status">
+                {pageCustomers.length
+                  ? `Customers ${page * pageSize + 1}–${page * pageSize + pageCustomers.length}`
+                  : `Page ${page + 1}`}
+              </span>
+              <div className="flex gap-3">
+                <button type="button" className="font-semibold disabled:opacity-40" disabled={page === 0}
+                  onClick={() => setPage(page - 1)}>Previous</button>
+                <button type="button" className="font-semibold disabled:opacity-40" disabled={!hasNextPage}
+                  onClick={() => setPage(page + 1)}>Next</button>
+              </div>
             </div>
           )}
         </div>
